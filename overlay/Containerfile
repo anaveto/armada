@@ -1,0 +1,18 @@
+# The published Armada image with only its kernel rebuilt from this tree, so a
+# device pulls one new layer.
+ARG BASE_IMAGE
+ARG KERNEL_REF
+
+FROM ${KERNEL_REF} AS kernel
+
+FROM ${BASE_IMAGE}
+RUN --mount=type=bind,from=kernel,source=/kernel,target=/packages/kernel \
+    --mount=type=bind,source=build_files,target=/ctx/build_files \
+    set -euxo pipefail && \
+    cd /packages/kernel && sha256sum -c armada-kernel-*.tar.zst.sha256 && \
+    rm -rf /usr/lib/modules/* && \
+    tar --extract --zstd -f armada-kernel-*.tar.zst -C /usr/ && \
+    depmod -a "$(ls /usr/lib/modules)" -b / && \
+    /ctx/build_files/55-generate-initramfs.sh
+
+RUN bootc container lint
