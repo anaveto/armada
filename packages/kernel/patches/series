@@ -150,6 +150,7 @@ v3_20261002_anandu_e_misc_fastrpc_fix_context_leak_and_hang_on_signal_interrupte
 0526-regulator-apply-state-mem-in-s2idle-only-for-opted-in-drivers.patch
 0514-PCI-qcom-honor-iommu-map-cell-count.patch
 0514a-of-property-honor-iommu-cells-in-iommu-map-devlinks.patch
+0571-PCI-Add-support-for-PCIe-WAKE-interrupt.patch
 
 # ============== SM8550 DTSI prerequisites ==============
 0001-pcie-update-sm8550-dtsi.patch
