@@ -1,0 +1,155 @@
+---
+name: Kernel overlay image
+
+# Puts the kernel built from this tree on a published Armada image and pushes
+# the result to ghcr.io/<owner>/armada. The base layers must stay byte-identical,
+# so a device pulls only the kernel layer.
+
+on:
+  push:
+    branches:
+      - nova-wifi-wake
+    paths:
+      - packages/kernel/**
+      - overlay/**
+      - .github/workflows/kernel-overlay.yml
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Armada image to build on"
+        type: string
+        default: ghcr.io/armada-os/armada:beta
+      tag:
+        description: "Tag to publish"
+        type: string
+        default: beta-wake
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BASE: ${{ inputs.base || 'ghcr.io/armada-os/armada:beta' }}
+  TAG: ${{ inputs.tag || 'beta-wake' }}
+
+jobs:
+  image:
+    name: Overlay image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 330
+    steps:
+      - name: Free build space
+        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
+        with:
+          remove-codeql: true
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Install container tools
+        run: |
+          set -euxo pipefail
+          need=""
+          for t in buildah jq skopeo; do
+            command -v "$t" >/dev/null || need="$need $t"
+          done
+          command -v runc >/dev/null || need="$need runc"
+          [ -z "$need" ] || { sudo apt-get update && sudo apt-get install -y $need; }
+          mkdir -p ~/.config/containers
+          printf '[engine]\nruntime = "runc"\n' > ~/.config/containers/containers.conf
+
+      - name: Require native OverlayFS
+        run: |
+          set -euxo pipefail
+          buildah info --storage-opt=overlay.mount_program= |
+            jq -e '.store.GraphStatus["Native Overlay Diff"] == "true"'
+
+      - name: Resolve the base image
+        id: base
+        run: |
+          set -euo pipefail
+          inspect=$(skopeo inspect --override-arch arm64 "docker://${BASE}")
+          digest=$(jq -r .Digest <<<"${inspect}")
+          revision=$(jq -r '.Labels["org.opencontainers.image.revision"]' <<<"${inspect}")
+          version=$(jq -r '.Labels["org.opencontainers.image.version"]' <<<"${inspect}")
+          repo="${BASE%%@*}"
+          repo="${repo%:*}"
+          git fetch --depth=1 origin "${revision}"
+          changed=$(git diff --name-only "${revision}" HEAD -- . ':!overlay' ':!.github')
+          printf 'Changed against %s:\n%s\n' "${revision}" "${changed}"
+          if grep -v -e '^packages/kernel/' -e '^$' <<<"${changed}"; then
+            echo "::error::This tree differs from ${revision} outside packages/kernel. Rebase onto ${revision}."
+            exit 1
+          fi
+          {
+            echo "image=${repo}@${digest}"
+            echo "digest=${digest}"
+            echo "version=${version}+wake.$(git rev-parse --short HEAD)"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Build the kernel package
+        run: |
+          set -euxo pipefail
+          source packages/toolchain.env
+          source packages/mesa-x86/BASE.env
+          buildah build \
+            -f packages/Containerfile \
+            --target out-kernel \
+            --layers \
+            --build-arg "BUILDER_IMAGE=${BUILDER_IMAGE}" \
+            --build-arg "GUEST_BUILDER_IMAGE=${GUEST_BUILDER_IMAGE}" \
+            -t localhost/armada/pkg/kernel:overlay \
+            packages/
+
+      - name: Build the image
+        env:
+          IMAGE: ${{ steps.base.outputs.image }}
+          VERSION: ${{ steps.base.outputs.version }}
+          DIGEST: ${{ steps.base.outputs.digest }}
+        run: |
+          set -euxo pipefail
+          buildah pull --storage-opt=overlay.mount_program= "docker://${IMAGE}"
+          buildah build \
+            -f overlay/Containerfile \
+            --build-arg "BASE_IMAGE=${IMAGE}" \
+            --build-arg KERNEL_REF=localhost/armada/pkg/kernel:overlay \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "armada.overlay.base=${DIGEST}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --security-opt=label=disable \
+            --storage-opt=overlay.mount_program= \
+            -t localhost/armada-overlay \
+            .
+
+      - name: Push
+        run: |
+          set -euo pipefail
+          dest="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/armada"
+          echo "${{ secrets.GITHUB_TOKEN }}" | buildah login -u "${{ github.actor }}" --password-stdin ghcr.io
+          echo "${{ secrets.GITHUB_TOKEN }}" | skopeo login -u "${{ github.actor }}" --password-stdin ghcr.io
+          buildah push --storage-opt=overlay.mount_program= --digestfile "${RUNNER_TEMP}/digest" \
+            localhost/armada-overlay "docker://${dest}:${TAG}"
+          echo "dest=${dest}" >> "${GITHUB_ENV}"
+
+      - name: Check that only the kernel layer is new
+        env:
+          IMAGE: ${{ steps.base.outputs.image }}
+        run: |
+          set -euo pipefail
+          base=$(skopeo inspect --raw "docker://${IMAGE}" | jq -c '[.layers[].digest]')
+          new=$(skopeo inspect --raw "docker://${dest}@$(cat "${RUNNER_TEMP}/digest")")
+          jq -e -n --argjson b "${base}" --argjson n "${new}" \
+            '($n.layers | length) == ($b | length) + 1 and [$n.layers[].digest][0:($b | length)] == $b'
+          size=$(jq '.layers[-1].size' <<<"${new}")
+          {
+            echo "### Overlay image"
+            echo "\`${dest}:${TAG}\` = \`${dest}@$(cat "${RUNNER_TEMP}/digest")\`"
+            echo "New layer: $((size / 1048576)) MiB"
+          } >> "${GITHUB_STEP_SUMMARY}"
