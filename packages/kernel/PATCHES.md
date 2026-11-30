@@ -428,6 +428,9 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/0571-PCI-Add-support-for-PCIe-WAKE-interrupt.patch`
   source: https://git.kernel.org/torvalds/c/071e245ab749c52338ec4eb7fe0a9bb2cee97492
   upstream: https://git.kernel.org/torvalds/c/071e245ab749c52338ec4eb7fe0a9bb2cee97492
+- `patches/0572-wifi-ath12k-clear-a-stale-MHI-suspend-bit-before-power-off.patch`
+  source: armada
+  upstream: local
 - `patches/0001-pcie-update-sm8550-dtsi.patch`
   source: https://github.com/ROCKNIX/distribution/blob/bcf3b5bc574990b96543484575b06f912153a715/projects/ROCKNIX/devices/SM8550/patches/linux/0001-pcie-update-sm8550-dtsi.patch
   upstream: https://lore.kernel.org/r/20260611-wake-v2-33-2744251b1181@oss.qualcomm.com

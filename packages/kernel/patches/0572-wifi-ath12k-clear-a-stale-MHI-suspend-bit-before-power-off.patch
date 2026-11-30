@@ -1,0 +1,25 @@
+From: Ana Veto <green.koala2979@fastmail.com>
+Subject: [PATCH] wifi: ath12k: clear a stale MHI suspend bit before power off
+
+When the MHI resume of a WoWLAN wake fails (firmware crashed while the
+system slept), ATH12K_MHI_SUSPEND stays set. ath12k_mhi_check_state_bit()
+then refuses POWER_OFF, DEINIT and INIT, so the recovery's power cycle
+fails ("failed to set mhi state INIT(0) in current mhi state (0x45)"),
+the Wi-Fi stays dead until reboot, and every later system resume waits
+the full ATH12K_RESET_TIMEOUT_HZ in ath12k_core_resume().
+
+Clear the bit before powering MHI off, as the Qualcomm downstream driver
+does in cnss_pci_power_off_mhi().
+---
+--- a/drivers/net/wireless/ath/ath12k/mhi.c
++++ b/drivers/net/wireless/ath/ath12k/mhi.c
+@@ -501,6 +501,9 @@
+ 
+ void ath12k_mhi_stop(struct ath12k_pci *ab_pci, bool is_suspend)
+ {
++	/* a failed resume leaves the suspend bit set and blocks the power off */
++	ath12k_mhi_set_state_bit(ab_pci, ATH12K_MHI_RESUME);
++
+ 	/* During suspend we need to use mhi_power_down_keep_dev()
+ 	 * workaround, otherwise ath12k_core_resume() will timeout
+ 	 * during resume.
