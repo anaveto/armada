@@ -1,0 +1,78 @@
+From: Ana Veto <green.koala2979@fastmail.com>
+Subject: [PATCH] input: rsinput: reinitialize the MCU off the resume path
+
+rsinput_resume() runs rsinput_init_commands(), which sleeps 320 ms for
+the MCU supply, reset and command replies. The system resume waits for
+it: on a Retroid Pocket Nova the MCU replies land 0.3 s into the 0.97 s
+from PCIe link-up to the thaw of user space.
+
+Run the reinitialization from a work item, as serio_resume() leaves a
+slow reconnect to kseriod. Suspend and remove cancel a pending run
+before they quiesce the MCU.
+---
+--- a/drivers/input/joystick/rsinput.c
++++ b/drivers/input/joystick/rsinput.c
+@@ -148,6 +148,7 @@
+     size_t rx_len;
+     uint8_t sequence_number;
+     struct work_struct rumble_work;
++    struct work_struct resume_work;
+     int rumble_effect_id;
+     int rumble_val;
+ };
+@@ -450,6 +451,17 @@
+ static const struct serdev_device_ops rsinput_rx_ops = {
+     .receive_buf = rsinput_rx,
+ };
++
++static void rsinput_resume_work(struct work_struct *work)
++{
++    struct rsinput_driver *drv =
++        container_of(work, struct rsinput_driver, resume_work);
++    int error;
++
++    error = rsinput_init_commands(drv);
++    if (error)
++        dev_err(&drv->serdev->dev, "Failed to reinitialize MCU: %d\n", error);
++}
+ 
+ static void rsinput_rumble_work(struct work_struct *work)
+ {
+@@ -675,6 +687,8 @@
+ 
+     serdev_device_set_client_ops(serdev, &rsinput_rx_ops);
+ 
++    INIT_WORK(&drv->resume_work, rsinput_resume_work);
++
+     error = rsinput_init_commands(drv);
+     if (error < 0) {
+         serdev_device_close(serdev);
+@@ -693,6 +707,7 @@
+ static void rsinput_remove(struct serdev_device *serdev) {
+     struct rsinput_driver *drv = serdev_device_get_drvdata(serdev);
+ 
++    cancel_work_sync(&drv->resume_work);
+     serdev_device_close(serdev);
+     input_unregister_device(drv->input);
+     /* flush, not cancel: unregister queues the final rumble stop */
+@@ -712,6 +727,8 @@
+ {
+     struct rsinput_driver *drv = dev_get_drvdata(dev);
+     int error;
++
++    cancel_work_sync(&drv->resume_work);
+ 
+     /* a pending rumble start must not fire into or after haptics suspend */
+     if (drv->rumble_work.func)
+@@ -745,7 +762,10 @@
+ {
+     struct rsinput_driver *drv = dev_get_drvdata(dev);
+ 
+-    return rsinput_init_commands(drv);
++    /* the MCU needs over 300 ms of reset delays: keep them off the resume path */
++    schedule_work(&drv->resume_work);
++
++    return 0;
+ }
+ 
+ static DEFINE_SIMPLE_DEV_PM_OPS(rsinput_pm_ops, rsinput_suspend, rsinput_resume);

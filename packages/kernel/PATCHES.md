@@ -977,6 +977,10 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   upstream: local
   notes: Adds an optional lid-switch phandle so the power key can't wake the device while the lid is closed (lid sensors only wake on open). Reads the lid through 1306. Enabled on the Duo and Thor.
 
+- `patches/1308-input-rsinput-reinitialize-the-mcu-off-the-resume-path.patch`
+  source: armada
+  upstream: local
+
 - `patches/0624-drm-msm-a6xx-increase-gmu-fw-init-timeout.patch`
   source: https://github.com/RetroidPocket/linux/commit/ba970587a0e1203b6a0934b5b9174886b4c4d24c
   upstream: https://patchwork.freedesktop.org/patch/753014/
