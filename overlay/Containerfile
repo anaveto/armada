@@ -15,7 +15,9 @@ RUN --mount=type=bind,from=kernel,source=/kernel,target=/packages/kernel \
     depmod -a "$(ls /usr/lib/modules)" -b / && \
     /ctx/build_files/55-generate-initramfs.sh
 
-# Per-device suspend and resume times in the kernel log, to find what delays a wake.
-RUN echo 'w /sys/power/pm_print_times - - - - 1' > /usr/lib/tmpfiles.d/armada-wake-pm-times.conf
+# Per-device suspend and resume times and the PM phase lines ("resume from suspend-to-idle")
+# in the kernel log, to find what delays a wake.
+RUN printf '%s\n' 'w /sys/power/pm_print_times - - - - 1' 'w /sys/power/pm_debug_messages - - - - 1' \
+        > /usr/lib/tmpfiles.d/armada-wake-pm-times.conf
 
 RUN bootc container lint
