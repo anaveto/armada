@@ -1,0 +1,46 @@
+From: Ana Veto <green.koala2979@fastmail.com>
+Subject: [PATCH] wifi: ath12k: do not enter WoW without a link
+
+With a WoWLAN trigger set and the station not associated (a disconnect
+seconds before sleep, or no network in range), ath12k still puts the
+firmware into WoW. On WCN7850 (WLAN.HMT.1.1.c5-00302, SM8550) the chip
+was lost at the wake in 3 of 4 such sleeps (MHI SYS ERROR, RAMDUMP mode,
+or the device gone from the link), against 0 of 11 sleeps entered while
+associated. Without a link there is nothing to wake on.
+
+Return 1 when no vdev is up and no net-detect is requested, so mac80211
+stops the device and the chip is powered down for the sleep, as iwlwifi
+does in __iwl_mvm_suspend().
+---
+--- a/drivers/net/wireless/ath/ath12k/wow.c
++++ b/drivers/net/wireless/ath/ath12k/wow.c
+@@ -856,6 +856,18 @@
+ 	}
+ 
+ 	return 0;
++}
++
++static bool ath12k_wow_vdev_is_up(struct ath12k *ar)
++{
++	struct ath12k_link_vif *arvif;
++
++	list_for_each_entry(arvif, &ar->arvifs, list) {
++		if (arvif->is_up)
++			return true;
++	}
++
++	return false;
+ }
+ 
+ int ath12k_wow_op_suspend(struct ieee80211_hw *hw,
+@@ -867,6 +879,10 @@
+ 
+ 	lockdep_assert_wiphy(hw->wiphy);
+ 
++	/* no link to wake on: let cfg80211 suspend without WoW */
++	if (!wowlan->nd_config && !ath12k_wow_vdev_is_up(ar))
++		return 1;
++
+ 	ret =  ath12k_wow_cleanup(ar);
+ 	if (ret) {
+ 		ath12k_warn(ar->ab, "failed to clear wow wakeup events: %d\n",
