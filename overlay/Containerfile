@@ -20,4 +20,9 @@ RUN --mount=type=bind,from=kernel,source=/kernel,target=/packages/kernel \
 RUN printf '%s\n' 'w /sys/power/pm_print_times - - - - 1' 'w /sys/power/pm_debug_messages - - - - 1' \
         > /usr/lib/tmpfiles.d/armada-wake-pm-times.conf
 
+# Charge limit for the Nova's charge-limit.service (/etc): the battery firmware does not answer
+# the charge threshold request, so the unit holds the limit with the battery charge current.
+COPY overlay/charge-limit/charge-limit-current /usr/libexec/charge-limit-current
+COPY overlay/charge-limit/10-charge-current.conf /usr/lib/systemd/system/charge-limit.service.d/10-charge-current.conf
+
 RUN bootc container lint
