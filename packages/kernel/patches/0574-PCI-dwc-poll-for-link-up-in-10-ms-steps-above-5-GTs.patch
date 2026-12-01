@@ -1,0 +1,47 @@
+From: Ana Veto <green.koala2979@fastmail.com>
+Subject: [PATCH] PCI: dwc: poll for link up in 10 ms steps above 5.0 GT/s
+
+dw_pcie_wait_for_link() sleeps 90 ms between link-up checks. On a
+Retroid Pocket Nova (SM8550, WCN7850 at 8 GT/s) the resume of the PCIe
+controller takes 317 ms; its fixed sleeps are 100 ms before PERST#
+deassert, 90 ms per link-up check and 100 ms after link up.
+
+Upstream applied 10 ms steps (470f10f18b48, "PCI: Reduce
+PCIE_LINK_WAIT_SLEEP_MS") and dropped them again because glue drivers
+without a 100 ms wait after PERST# deassert relied on the long poll.
+Above 5.0 GT/s, dw_pcie_wait_for_link() itself waits 100 ms after link
+up, so use 10 ms steps there only, with the same 900 ms limit.
+Qualcomm's pci-msm polls in 5 ms steps.
+---
+--- a/drivers/pci/controller/dwc/pcie-designware.c
++++ b/drivers/pci/controller/dwc/pcie-designware.c
+@@ -766,18 +766,25 @@ const char *dw_pcie_ltssm_status_string(enum dw_pcie_ltssm ltssm)
+  */
+ int dw_pcie_wait_for_link(struct dw_pcie *pci)
+ {
++	unsigned int sleep_ms = PCIE_LINK_WAIT_SLEEP_MS;
++	int retries, max_retries = PCIE_LINK_WAIT_MAX_RETRIES;
+ 	u32 offset, val, ltssm;
+-	int retries;
++
++	/* above 5.0 GT/s the 100 ms wait after link up follows, so poll in short steps */
++	if (pci->max_link_speed > 2) {
++		sleep_ms = 10;
++		max_retries = PCIE_LINK_WAIT_MAX_RETRIES * PCIE_LINK_WAIT_SLEEP_MS / sleep_ms;
++	}
+ 
+ 	/* Check if the link is up or not */
+-	for (retries = 0; retries < PCIE_LINK_WAIT_MAX_RETRIES; retries++) {
++	for (retries = 0; retries < max_retries; retries++) {
+ 		if (dw_pcie_link_up(pci))
+ 			break;
+ 
+-		msleep(PCIE_LINK_WAIT_SLEEP_MS);
++		msleep(sleep_ms);
+ 	}
+ 
+-	if (retries >= PCIE_LINK_WAIT_MAX_RETRIES) {
++	if (retries >= max_retries) {
+ 		/*
+ 		 * If the link is in Detect.Quiet or Detect.Active state, it
+ 		 * indicates that no device is detected.
