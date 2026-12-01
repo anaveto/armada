@@ -1,0 +1,35 @@
+From: Ana Veto <green.koala2979@fastmail.com>
+Subject: [PATCH] PCI: qcom: wait 10 ms before PERST# release for an endpoint kept powered
+
+qcom_pcie_perst_deassert() sleeps PCIE_T_PVPERL_MS (100 ms) before it
+releases PERST#. T_PVPERL counts from power valid. When a downstream
+device is armed for wakeup, dw_pcie_suspend_noirq() sets
+skip_pwrctrl_off and the endpoint keeps its power through suspend, so
+at resume there is no power-up to wait for: on a Retroid Pocket Nova
+(WCN7850 with WoWLAN) the 100 ms is a third of the controller's 317 ms
+resume.
+
+Wait 10 ms in that case, as Qualcomm's pci-msm does before it releases
+PERST# on the same root port (qcom,ep-latency = <10> for pcie0 in
+kalama-pcie.dtsi). Probe and a resume after power-off keep 100 ms.
+---
+--- a/drivers/pci/controller/dwc/pcie-qcom.c
++++ b/drivers/pci/controller/dwc/pcie-qcom.c
+@@ -317,8 +317,15 @@ static void qcom_pcie_perst_assert(struct qcom_pcie *pcie)
+ 
+ static void qcom_pcie_perst_deassert(struct qcom_pcie *pcie)
+ {
+-	/* Ensure that PERST# has been asserted for at least 100 ms */
+-	msleep(PCIE_T_PVPERL_MS);
++	/*
++	 * Ensure that PERST# has been asserted for at least 100 ms after power-up.
++	 * An endpoint kept powered through suspend for wakeup had no power-up:
++	 * wait 10 ms there, as Qualcomm's pci-msm does (qcom,ep-latency).
++	 */
++	if (pcie->pci->suspended && pcie->pci->pp.skip_pwrctrl_off)
++		msleep(10);
++	else
++		msleep(PCIE_T_PVPERL_MS);
+ 	__qcom_pcie_perst_assert(pcie, false);
+ }
+ 
