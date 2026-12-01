@@ -437,6 +437,9 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/0574-PCI-dwc-poll-for-link-up-in-10-ms-steps-above-5-GTs.patch`
   source: armada
   upstream: local
+- `patches/0575-PCI-qcom-wait-10-ms-before-PERST-release-for-an-endpoint-kept-powered.patch`
+  source: armada
+  upstream: local
 - `patches/0001-pcie-update-sm8550-dtsi.patch`
   source: https://github.com/ROCKNIX/distribution/blob/bcf3b5bc574990b96543484575b06f912153a715/projects/ROCKNIX/devices/SM8550/patches/linux/0001-pcie-update-sm8550-dtsi.patch
   upstream: https://lore.kernel.org/r/20260611-wake-v2-33-2744251b1181@oss.qualcomm.com

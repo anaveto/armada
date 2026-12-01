@@ -154,6 +154,7 @@ v3_20261002_anandu_e_misc_fastrpc_fix_context_leak_and_hang_on_signal_interrupte
 0572-wifi-ath12k-clear-a-stale-MHI-suspend-bit-before-power-off.patch
 0573-wifi-ath12k-do-not-enter-WoW-without-a-link.patch
 0574-PCI-dwc-poll-for-link-up-in-10-ms-steps-above-5-GTs.patch
+0575-PCI-qcom-wait-10-ms-before-PERST-release-for-an-endpoint-kept-powered.patch
 
 # ============== SM8550 DTSI prerequisites ==============
 0001-pcie-update-sm8550-dtsi.patch
