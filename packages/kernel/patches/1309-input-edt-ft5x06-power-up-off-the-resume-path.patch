@@ -1,0 +1,161 @@
+From: Ana Veto <green.koala2979@fastmail.com>
+Subject: [PATCH] Input: edt-ft5x06 - power up off the resume path
+
+In power-off mode, edt_ft5x06_ts_resume() waits 300 ms after the reset
+for the controller to boot. The resume runs async, but the main resume
+thread waits for it at the touchscreen's input device: on a Retroid
+Pocket Nova (FT5426) the resume phase ends 107 ms after the last other
+device is done.
+
+Run the power-up from a work item, as FocalTech's own driver does with
+fts_resume_work. Suspend and remove let a pending power-up finish first.
+---
+--- a/drivers/input/touchscreen/edt-ft5x06.c
++++ b/drivers/input/touchscreen/edt-ft5x06.c
+@@ -127,6 +127,7 @@ struct edt_ft5x06_ts_data {
+ 	struct mutex mutex;
+ 	bool factory_mode;
+ 	enum edt_pmode suspend_mode;
++	struct work_struct resume_work;
+ 	int threshold;
+ 	int gain;
+ 	int offset;
+@@ -1149,6 +1150,8 @@ static void edt_ft5x06_disable_regulators(void *arg)
+ 	regulator_disable(data->iovcc);
+ }
+ 
++static void edt_ft5x06_ts_resume_work(struct work_struct *work);
++
+ static int edt_ft5x06_ts_probe(struct i2c_client *client)
+ {
+ 	const struct i2c_device_id *id = i2c_client_get_device_id(client);
+@@ -1169,6 +1172,8 @@ static int edt_ft5x06_ts_probe(struct i2c_client *client)
+ 		return -ENOMEM;
+ 	}
+ 
++	INIT_WORK(&tsdata->resume_work, edt_ft5x06_ts_resume_work);
++
+ 	tsdata->regmap = regmap_init_i2c(client, &edt_ft5x06_i2c_regmap_config);
+ 	if (IS_ERR(tsdata->regmap)) {
+ 		dev_err(&client->dev, "regmap allocation failed\n");
+@@ -1383,6 +1388,7 @@ static void edt_ft5x06_ts_remove(struct i2c_client *client)
+ {
+ 	struct edt_ft5x06_ts_data *tsdata = i2c_get_clientdata(client);
+ 
++	flush_work(&tsdata->resume_work);
+ 	edt_ft5x06_ts_teardown_debugfs(tsdata);
+ }
+ 
+@@ -1393,6 +1399,9 @@ static int edt_ft5x06_ts_suspend(struct device *dev)
+ 	struct gpio_desc *reset_gpio = tsdata->reset_gpio;
+ 	int ret;
+ 
++	/* a power-up still running from the last resume completes first */
++	flush_work(&tsdata->resume_work);
++
+ 	if (device_may_wakeup(dev))
+ 		return 0;
+ 
+@@ -1429,6 +1438,55 @@ static int edt_ft5x06_ts_suspend(struct device *dev)
+ 	return 0;
+ }
+ 
++static void edt_ft5x06_ts_resume_work(struct work_struct *work)
++{
++	struct edt_ft5x06_ts_data *tsdata =
++		container_of(work, struct edt_ft5x06_ts_data, resume_work);
++	struct device *dev = &tsdata->client->dev;
++	struct gpio_desc *reset_gpio = tsdata->reset_gpio;
++	int ret;
++
++	/*
++	 * We can't check if the regulator is a dummy or a real
++	 * regulator. So we need to specify the 5ms reset time (T_rst)
++	 * here instead of the 100us T_rtp time. We also need to wait
++	 * 300ms in case it was a real supply and the power was cutted
++	 * of. Toggle the reset pin is also a way to exit the hibernate
++	 * mode.
++	 */
++	gpiod_set_value_cansleep(reset_gpio, 1);
++	usleep_range(5000, 6000);
++
++	ret = regulator_enable(tsdata->iovcc);
++	if (ret) {
++		dev_err(dev, "Failed to enable iovcc\n");
++		return;
++	}
++
++	/* Delay enabling VCC for > 10us (T_ivd) after IOVCC */
++	usleep_range(10, 100);
++
++	ret = regulator_enable(tsdata->vcc);
++	if (ret) {
++		dev_err(dev, "Failed to enable vcc\n");
++		regulator_disable(tsdata->iovcc);
++		return;
++	}
++
++	usleep_range(1000, 2000);
++	gpiod_set_value_cansleep(reset_gpio, 0);
++	msleep(300);
++
++	edt_ft5x06_restore_reg_parameters(tsdata);
++	enable_irq(tsdata->client->irq);
++
++	if (tsdata->factory_mode) {
++		ret = edt_ft5x06_factory_mode(tsdata);
++		if (ret)
++			dev_err(dev, "Failed to restore factory mode: %d\n", ret);
++	}
++}
++
+ static int edt_ft5x06_ts_resume(struct device *dev)
+ {
+ 	struct i2c_client *client = to_i2c_client(dev);
+@@ -1442,44 +1500,8 @@ static int edt_ft5x06_ts_resume(struct device *dev)
+ 		return 0;
+ 
+ 	if (tsdata->suspend_mode == EDT_PMODE_POWEROFF) {
+-		struct gpio_desc *reset_gpio = tsdata->reset_gpio;
+-
+-		/*
+-		 * We can't check if the regulator is a dummy or a real
+-		 * regulator. So we need to specify the 5ms reset time (T_rst)
+-		 * here instead of the 100us T_rtp time. We also need to wait
+-		 * 300ms in case it was a real supply and the power was cutted
+-		 * of. Toggle the reset pin is also a way to exit the hibernate
+-		 * mode.
+-		 */
+-		gpiod_set_value_cansleep(reset_gpio, 1);
+-		usleep_range(5000, 6000);
+-
+-		ret = regulator_enable(tsdata->iovcc);
+-		if (ret) {
+-			dev_err(dev, "Failed to enable iovcc\n");
+-			return ret;
+-		}
+-
+-		/* Delay enabling VCC for > 10us (T_ivd) after IOVCC */
+-		usleep_range(10, 100);
+-
+-		ret = regulator_enable(tsdata->vcc);
+-		if (ret) {
+-			dev_err(dev, "Failed to enable vcc\n");
+-			regulator_disable(tsdata->iovcc);
+-			return ret;
+-		}
+-
+-		usleep_range(1000, 2000);
+-		gpiod_set_value_cansleep(reset_gpio, 0);
+-		msleep(300);
+-
+-		edt_ft5x06_restore_reg_parameters(tsdata);
+-		enable_irq(tsdata->client->irq);
+-
+-		if (tsdata->factory_mode)
+-			ret = edt_ft5x06_factory_mode(tsdata);
++		/* the 300 ms power-up wait stays off the system resume path */
++		schedule_work(&tsdata->resume_work);
+ 	} else {
+ 		struct gpio_desc *wake_gpio = tsdata->wake_gpio;
+ 
