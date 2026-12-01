@@ -1,0 +1,107 @@
+From: Ana Veto <green.koala2979@fastmail.com>
+Subject: [PATCH] leds: htr3212: reinitialize off the resume path
+
+htr3212_resume() enables the supply, waits 10 ms after SDB and rewrites
+the registers. The resume runs async, but the main resume thread waits
+for it at the first LED child: on a Retroid Pocket Nova the two
+controllers hold it 66 ms and 47 ms.
+
+Run the reinitialization from a work item, as 1308 and 1309 do. A
+brightness write, suspend and remove let a pending run finish first, so
+the register reset cannot clear a later write.
+---
+--- a/drivers/leds/leds-htr3212.c
++++ b/drivers/leds/leds-htr3212.c
+@@ -41,6 +41,7 @@ struct htr3212_priv {
+ 	struct regulator *vdd;
+ 	struct regmap *regmap;
+ 	struct mutex lock;
++	struct work_struct resume_work;
+ 	struct htr3212_led_data leds[HTR3212_CHANNELS];
+ 	unsigned int num_leds;
+ };
+@@ -72,6 +73,9 @@ static int htr3212_brightness_set(struct led_classdev *led_cdev,
+ 
+ 	dev_dbg(led_cdev->dev, "%s: %d\n", __func__, brightness);
+ 
++	/* the register reset at resume would clear this write */
++	flush_work(&led_data->priv->resume_work);
++
+ 	pwm_register_offset = led_data->channel - 1;
+ 
+ 	ret = htr3212_write(led_data->priv,
+@@ -217,6 +221,8 @@ static const struct regmap_config htr3212_regmap_config = {
+ 	.cache_type = REGCACHE_NONE,
+ };
+ 
++static void htr3212_resume_work(struct work_struct *work);
++
+ static int htr3212_probe(struct i2c_client *client)
+ {
+ 	struct device *dev = &client->dev;
+@@ -261,6 +267,7 @@ static int htr3212_probe(struct i2c_client *client)
+ 
+ 	i2c_set_clientdata(client, priv);
+ 	mutex_init(&priv->lock);
++	INIT_WORK(&priv->resume_work, htr3212_resume_work);
+ 
+ 	ret = htr3212_init_regs(priv);
+ 	if (ret)
+@@ -278,6 +285,8 @@ static int htr3212_suspend(struct device *dev)
+ 	struct htr3212_priv *priv = dev_get_drvdata(dev);
+ 	int ret;
+ 
++	flush_work(&priv->resume_work);
++
+ 	ret = htr3212_write(priv, HTR3212_SHUTDOWN, 0x00);
+ 	if (ret)
+ 		dev_err(dev, "Failed to shut down device on suspend (%pe)\n",
+@@ -289,16 +298,18 @@ static int htr3212_suspend(struct device *dev)
+ 	return 0;
+ }
+ 
+-static int htr3212_resume(struct device *dev)
++static void htr3212_resume_work(struct work_struct *work)
+ {
+-	struct htr3212_priv *priv = dev_get_drvdata(dev);
++	struct htr3212_priv *priv =
++		container_of(work, struct htr3212_priv, resume_work);
++	struct device *dev = priv->dev;
+ 	int ret;
+ 
+ 	ret = regulator_enable(priv->vdd);
+ 	if (ret < 0) {
+ 		dev_err(dev, "Failed to enable regulator on resume (%pe)\n",
+ 			ERR_PTR(ret));
+-		return ret;
++		return;
+ 	}
+ 
+ 	gpiod_set_value_cansleep(priv->sdb, 1);
+@@ -308,8 +319,16 @@ static int htr3212_resume(struct device *dev)
+ 	if (ret)
+ 		dev_err(dev, "Failed to reinitialize registers on resume (%pe)\n",
+ 			ERR_PTR(ret));
++}
+ 
+-	return ret;
++static int htr3212_resume(struct device *dev)
++{
++	struct htr3212_priv *priv = dev_get_drvdata(dev);
++
++	/* the supply, the 10 ms SDB wait and the register writes stay off the resume path */
++	schedule_work(&priv->resume_work);
++
++	return 0;
+ }
+ 
+ static DEFINE_SIMPLE_DEV_PM_OPS(htr3212_pm_ops, htr3212_suspend,
+@@ -320,6 +339,8 @@ static void htr3212_remove(struct i2c_client *client)
+ 	struct htr3212_priv *priv = i2c_get_clientdata(client);
+ 	int ret;
+ 
++	flush_work(&priv->resume_work);
++
+ 	ret = htr3212_reset_regs(priv);
+ 	if (ret)
+ 		dev_err(&client->dev, "Failed to reset registers on removal (%pe)\n",
