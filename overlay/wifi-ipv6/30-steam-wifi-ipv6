@@ -1,0 +1,6 @@
+#!/bin/sh
+# Steam saves the networks it joins with IPv6 disabled; enable IPv6 link-local on the active connection (the Mac's path
+# to the device), as decky-ipv6 does, and leave internet traffic to IPv4 (the user, 2026-12-01: "everything ... ipv4").
+[ "$2" = up ] || exit 0
+[ "$(cat "/proc/sys/net/ipv6/conf/$1/disable_ipv6" 2>/dev/null)" = 1 ] || exit 0
+exec nmcli device modify "$1" ipv6.method link-local

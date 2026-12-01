@@ -25,4 +25,10 @@ RUN printf '%s\n' 'w /sys/power/pm_print_times - - - - 1' 'w /sys/power/pm_debug
 COPY overlay/charge-limit/charge-limit-current /usr/libexec/charge-limit-current
 COPY overlay/charge-limit/10-charge-current.conf /usr/lib/systemd/system/charge-limit.service.d/10-charge-current.conf
 
+# Steam saves the Wi-Fi networks it joins with IPv6 disabled; the dispatcher turns on link-local IPv6 only
+# (the Mac's path to the Nova), so internet traffic uses IPv4. The copy installed in /etc by hand would take
+# precedence over this one, so tmpfiles removes it at boot.
+COPY overlay/wifi-ipv6/30-steam-wifi-ipv6 /usr/lib/NetworkManager/dispatcher.d/30-steam-wifi-ipv6
+RUN printf '%s\n' 'r /etc/NetworkManager/dispatcher.d/30-steam-wifi-ipv6' > /usr/lib/tmpfiles.d/armada-wifi-ipv6.conf
+
 RUN bootc container lint
