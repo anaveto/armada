@@ -8,7 +8,7 @@ name: Kernel overlay image
 on:
   push:
     branches:
-      - nova-wifi-wake
+      - main
     paths:
       - packages/kernel/**
       - overlay/**
