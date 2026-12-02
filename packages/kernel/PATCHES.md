@@ -526,6 +526,14 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/0904-power-supply-qcom-battmgr-report-charge-threshold-set-failures.patch`
   source: armada
   upstream: local
+- `patches/0905-power-supply-qcom-battmgr-host-charge-limit.patch`
+  source: https://github.com/armada-os/armada/pull/886 (0a8c513)
+  upstream: not merged
+  notes: Shared thresholds, lifecycle hooks, and matched GLINK replies for board-specific charger controls.
+- `patches/0908-power-supply-qcom-battmgr-rpnova-charge-limit.patch`
+  source: anaveto/armada
+  upstream: local
+  notes: Retroid Pocket Nova backend for `0905` using the battery charge current limit (patch `0903`), with host-owned thresholds.
 - `patches/0910-firmware-qcom-scm-allow-QSEECOM-on-OpenABL-s-platforms.patch`
   source: https://github.com/OpenHandheldCollective/OpenABL/blob/8f09253f8f93e7d9ff0b5baf3bda87976f0c54ac/Linux/0001-firmware-qcom-scm-allow-QSEECOM-on-OpenABL-s-platforms.patch
   upstream: unknown

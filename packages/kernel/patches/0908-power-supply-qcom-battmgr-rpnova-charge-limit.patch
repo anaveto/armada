@@ -1,0 +1,71 @@
+Subject: [PATCH] power: supply: qcom_battmgr: use host charge limiting on Retroid Pocket Nova
+
+The Nova's battery firmware does not answer the charge threshold request
+and charges while the system sleeps. Stop and resume charging with the
+battery charge current limit (0 stops, the firmware maximum resumes), read
+it back, and keep the thresholds in the host. Release on orderly shutdown.
+---
+
+--- a/drivers/power/supply/qcom_battmgr.c
++++ b/drivers/power/supply/qcom_battmgr.c
+@@ -2172,6 +2172,52 @@
+ 
+ static char *qcom_battmgr_battery[] = { "battery" };
+ 
++static int qcom_battmgr_rpnova_verify_inhibit(struct qcom_battmgr *battmgr)
++{
++	int ret;
++
++	ret = qcom_battmgr_host_get_property(battmgr, BATTMGR_BAT_PROPERTY_GET, BATT_CHG_CTRL_LIM);
++	return ret ? ret : !battmgr->info.charge_current_limit;
++}
++
++/* The firmware takes no charge threshold; a charge current limit of 0 stops charging. */
++static int qcom_battmgr_rpnova_set_inhibit(struct qcom_battmgr *battmgr, bool inhibit)
++{
++	u32 limit = 0;
++	int ret;
++
++	if (!inhibit) {
++		ret = qcom_battmgr_host_get_property(battmgr, BATTMGR_BAT_PROPERTY_GET,
++						     BATT_CHG_CTRL_LIM_MAX);
++		if (ret)
++			return ret;
++		limit = battmgr->info.charge_current_limit_max;
++	}
++
++	ret = qcom_battmgr_request_property(battmgr, BATTMGR_BAT_PROPERTY_SET,
++					  BATT_CHG_CTRL_LIM, limit);
++	if (ret)
++		return ret > 0 ? -EIO : ret;
++
++	ret = qcom_battmgr_rpnova_verify_inhibit(battmgr);
++	if (ret < 0)
++		return ret;
++	return ret == inhibit ? 0 : -EIO;
++}
++
++static int qcom_battmgr_rpnova_shutdown(struct qcom_battmgr *battmgr, int epoch)
++{
++	/* Return the charge current to firmware control before the OS exits. */
++	return qcom_battmgr_host_apply(battmgr, false, epoch);
++}
++
++static const struct qcom_battmgr_host_ops qcom_battmgr_rpnova_ops = {
++	.set_inhibit = qcom_battmgr_rpnova_set_inhibit,
++	.verify_inhibit = qcom_battmgr_rpnova_verify_inhibit,
++	.shutdown = qcom_battmgr_rpnova_shutdown,
++	.local_thresholds = true,
++};
++
+ static const struct qcom_battmgr_host_ops *
+ qcom_battmgr_find_host_ops(enum qcom_battmgr_variant variant)
+ {
+@@ -2179,6 +2225,7 @@
+ 		const char *compatible;
+ 		const struct qcom_battmgr_host_ops *ops;
+ 	} boards[] = {
++		{ .compatible = "retroidpocket,rpnova", .ops = &qcom_battmgr_rpnova_ops },
+ 		{}
+ 	};
+ 	const struct qcom_battmgr_host_ops *ops = NULL;
