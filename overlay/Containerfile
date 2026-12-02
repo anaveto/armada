@@ -26,9 +26,12 @@ RUN printf '%s\n' 'w /sys/power/pm_print_times - - - - 1' 'w /sys/power/pm_debug
 COPY overlay/wifi-ipv6/30-steam-wifi-ipv6 /usr/lib/NetworkManager/dispatcher.d/30-steam-wifi-ipv6
 RUN printf '%s\n' 'r /etc/NetworkManager/dispatcher.d/30-steam-wifi-ipv6' > /usr/lib/tmpfiles.d/armada-wifi-ipv6.conf
 
-# Steam's battery charge limit on the Nova: its own device file (the kernel holds the thresholds), and
-# sm8550.toml without the Nova. The packages are not rebuilt here, so copy both over the base image's.
-COPY packages/steamos-manager/devices/sm8550.toml packages/steamos-manager/devices/retroid-pocket-nova.toml \
-     /usr/share/steamos-manager/devices/
+# Steam's battery charge limit on the Nova: its own steamos-manager device file with [battery_charge_limit]
+# (the kernel holds the thresholds, patch 0908), and the Nova out of sm8550.toml, whose other devices'
+# firmware does not take a threshold.
+COPY overlay/steamos-manager/retroid-pocket-nova.toml /usr/share/steamos-manager/devices/
+RUN f=/usr/share/steamos-manager/devices/sm8550.toml && \
+    awk -v RS= -v ORS='\n\n' '!/"retroidpocket,rpnova"/' "$f" > "$f.new" && \
+    ! grep -q rpnova "$f.new" && grep -q '^\[cpu_scaling\]' "$f.new" && mv "$f.new" "$f"
 
 RUN bootc container lint
