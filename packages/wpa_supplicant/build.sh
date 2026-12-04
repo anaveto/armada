@@ -37,6 +37,7 @@ LAST=$(grep -nE "^(Patch|Source)[0-9]*:" "$SPEC" | tail -1 | cut -d: -f1)
 [ -n "$LAST" ] || { echo "ERROR: no Source/Patch line to anchor on"; exit 1; }
 sed -i "${LAST}a Patch9001:       0001-avoid-redundant-6ghz-rescan-after-resume.patch" "$SPEC"
 sed -i "$((LAST + 1))a Patch9002:       0002-no-forced-rescan-after-restricted-scan.patch" "$SPEC"
+sed -i "$((LAST + 2))a Patch9003:       0003-nl80211-Pass-AKM-to-GTK-rekey-offload.patch" "$SPEC"
 
 # The patches land only if the spec auto-applies them; assert it so a spec
 # change cannot silently drop them (a non-matching patch fails rpmbuild itself).

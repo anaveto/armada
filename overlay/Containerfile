@@ -1,9 +1,11 @@
-# The published Armada image with only its kernel rebuilt from this tree, so a
-# device pulls one new layer.
+# The published Armada image with only its kernel and wpa_supplicant rebuilt from
+# this tree, so a device pulls one new layer.
 ARG BASE_IMAGE
 ARG KERNEL_REF
+ARG WPA_SUPPLICANT_REF
 
 FROM ${KERNEL_REF} AS kernel
+FROM ${WPA_SUPPLICANT_REF} AS wpa_supplicant
 
 FROM ${BASE_IMAGE}
 RUN --mount=type=bind,from=kernel,source=/kernel,target=/packages/kernel \
@@ -33,5 +35,10 @@ COPY overlay/steamos-manager/retroid-pocket-nova.toml /usr/share/steamos-manager
 RUN f=/usr/share/steamos-manager/devices/sm8550.toml && \
     awk -v RS= -v ORS='\n\n' '!/"retroidpocket,rpnova"/' "$f" > "$f.new" && \
     ! grep -q rpnova "$f.new" && grep -q '^\[cpu_scaling\]' "$f.new" && mv "$f.new" "$f"
+
+# wpa_supplicant with patch 0003 passes the AKM with the GTK rekey data, which ath12k patch 1311 sends to the
+# firmware; the rebuilt package keeps the installed version, so it is installed over it.
+RUN --mount=type=bind,from=wpa_supplicant,source=/rpms,target=/rpms \
+    rpm -Uvh --replacepkgs /rpms/wpa_supplicant-*.rpm
 
 RUN bootc container lint
