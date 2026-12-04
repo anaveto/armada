@@ -10,3 +10,6 @@ to a commit, or `armada` if it's original; a URL source with no `notes` is verba
 - `patches/0002-no-forced-rescan-after-restricted-scan.patch`
   source: https://steamdeck-packages.steamos.cloud/archlinux-mirror/sources/holo-3.9/wpa_supplicant-2%3A2.12-1.2.src.tar.gz
   upstream: https://lists.infradead.org/pipermail/hostap/2026-August/045452.html
+- `patches/0003-nl80211-Pass-AKM-to-GTK-rekey-offload.patch`
+  source: https://git.w1.fi/cgit/hostap/commit/?id=2633ca01fd4818b823d3190a5f1677a4e18d3e43
+  upstream: https://git.w1.fi/cgit/hostap/commit/?id=2633ca01fd4818b823d3190a5f1677a4e18d3e43

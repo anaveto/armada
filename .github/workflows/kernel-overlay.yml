@@ -1,9 +1,9 @@
 ---
 name: Kernel overlay image
 
-# Puts the kernel built from this tree on a published Armada image and pushes
-# the result to ghcr.io/<owner>/armada. The base layers must stay byte-identical,
-# so a device pulls only the kernel layer.
+# Puts the kernel and wpa_supplicant built from this tree on a published Armada
+# image and pushes the result to ghcr.io/<owner>/armada. The base layers must stay
+# byte-identical, so a device pulls only the overlay layer.
 
 on:
   push:
@@ -11,6 +11,7 @@ on:
       - main
     paths:
       - packages/kernel/**
+      - packages/wpa_supplicant/**
       - overlay/**
       - .github/workflows/kernel-overlay.yml
   workflow_dispatch:
@@ -83,8 +84,8 @@ jobs:
           git fetch --depth=1 origin "${revision}"
           changed=$(git diff --name-only "${revision}" HEAD -- . ':!overlay' ':!.github')
           printf 'Changed against %s:\n%s\n' "${revision}" "${changed}"
-          if grep -v -e '^packages/kernel/' -e '^$' <<<"${changed}"; then
-            echo "::error::This tree differs from ${revision} outside packages/kernel. Rebase onto ${revision}."
+          if grep -v -e '^packages/kernel/' -e '^packages/wpa_supplicant/' -e '^$' <<<"${changed}"; then
+            echo "::error::This tree differs from ${revision} outside packages/kernel and packages/wpa_supplicant. Rebase onto ${revision}."
             exit 1
           fi
           {
@@ -107,6 +108,20 @@ jobs:
             -t localhost/armada/pkg/kernel:overlay \
             packages/
 
+      - name: Build the wpa_supplicant package
+        run: |
+          set -euxo pipefail
+          source packages/toolchain.env
+          source packages/mesa-x86/BASE.env
+          buildah build \
+            -f packages/Containerfile \
+            --target out-wpa_supplicant \
+            --layers \
+            --build-arg "BUILDER_IMAGE=${BUILDER_IMAGE}" \
+            --build-arg "GUEST_BUILDER_IMAGE=${GUEST_BUILDER_IMAGE}" \
+            -t localhost/armada/pkg/wpa_supplicant:overlay \
+            packages/
+
       - name: Build the image
         env:
           IMAGE: ${{ steps.base.outputs.image }}
@@ -119,6 +134,7 @@ jobs:
             -f overlay/Containerfile \
             --build-arg "BASE_IMAGE=${IMAGE}" \
             --build-arg KERNEL_REF=localhost/armada/pkg/kernel:overlay \
+            --build-arg WPA_SUPPLICANT_REF=localhost/armada/pkg/wpa_supplicant:overlay \
             --label "org.opencontainers.image.version=${VERSION}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "armada.overlay.base=${DIGEST}" \
