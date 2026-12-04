@@ -358,6 +358,7 @@ v2_20260420_neil_armstrong_arm64_qcom_sm8650_misc_enhancements.patch
 1308-input-rsinput-reinitialize-the-mcu-off-the-resume-path.patch
 1309-input-edt-ft5x06-power-up-off-the-resume-path.patch
 1310-leds-htr3212-reinitialize-off-the-resume-path.patch
+1311-wifi-ath12k-send-the-AKM-to-the-firmware-for-GTK-rekey-offload.patch
 
 # ============== Build host tools ==============
 0000-tools-linux-types.h-Add-128-bit-integer-types-for-arm64-UAPI-structures.patch

@@ -1,0 +1,177 @@
+From: Ana Veto <green.koala2979@fastmail.com>
+Subject: [PATCH] wifi: ath12k: send the AKM to the firmware for GTK rekey offload
+
+On a WPA3-SAE network a WCN7850 station asleep in WoW answers none of the
+AP's group-key messages at the AP's group-key renewal, and the AP
+deauthenticates it (iPhone hotspot, firmware WLAN.HMT.1.1.c5-00302: msg 1/2
+sent 5 times, then deauth reason 2, at the renewal in each of 5 sleeps).
+ath12k sends the peer assoc auth_mode as 0, which the firmware ignores.
+Qualcomm's qcacld-3.0 sends the connection's AKM there
+(wma_send_peer_assoc(), cm_crypto_authmode_to_wmi_authmode()).
+
+A station's AKM reaches the driver only with the GTK rekey data
+(cfg80211_gtk_rekey_data.akm, NL80211_REKEY_DATA_AKM from wpa_supplicant
+2.12), after the 4-way handshake, when the peer assoc command has already
+been sent. Keep the AKM with the rekey data, map it to the WMI auth mode
+in the peer assoc arguments, and send the peer assoc command again as a
+reassociation when the AKM changes, as ath12k_sta_rc_update_wk() does for
+a rate change. Without an AKM in the rekey data nothing changes.
+---
+diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
+--- a/drivers/net/wireless/ath/ath12k/core.h
++++ b/drivers/net/wireless/ath/ath12k/core.h
+@@ -314,6 +314,7 @@ struct ath12k_rekey_data {
+ 	u8 kck[NL80211_KCK_LEN];
+ 	u8 kek[NL80211_KCK_LEN];
+ 	u64 replay_ctr;
++	u32 akm;
+ 	bool enable_offload;
+ };
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -2120,6 +2120,32 @@ static void ath12k_peer_assoc_h_basic(struct ath12k *ar,
+ 	arg->peer_caps = bss_conf->assoc_capability;
+ }
+ 
++static u32 ath12k_mac_akm_to_wmi_auth(u32 akm)
++{
++	switch (akm) {
++	case WLAN_AKM_SUITE_8021X:
++		return WMI_AUTH_RSNA;
++	case WLAN_AKM_SUITE_PSK:
++		return WMI_AUTH_RSNA_PSK;
++	case WLAN_AKM_SUITE_FT_8021X:
++		return WMI_AUTH_FT_RSNA;
++	case WLAN_AKM_SUITE_FT_PSK:
++		return WMI_AUTH_FT_RSNA_PSK;
++	case WLAN_AKM_SUITE_PSK_SHA256:
++		return WMI_AUTH_RSNA_PSK_SHA256;
++	case WLAN_AKM_SUITE_8021X_SHA256:
++		return WMI_AUTH_RSNA_8021X_SHA256;
++	case WLAN_AKM_SUITE_FT_OVER_SAE:
++		return WMI_AUTH_FT_RSNA_SAE;
++	case WLAN_AKM_SUITE_SAE:
++		return WMI_AUTH_WPA3_SAE;
++	case WLAN_AKM_SUITE_OWE:
++		return WMI_AUTH_WPA3_OWE;
++	default:
++		return WMI_AUTH_NONE;
++	}
++}
++
+ static void ath12k_peer_assoc_h_crypto(struct ath12k *ar,
+ 				       struct ath12k_link_vif *arvif,
+ 				       struct ath12k_link_sta *arsta,
+@@ -2187,6 +2213,8 @@ static void ath12k_peer_assoc_h_crypto(struct ath12k *ar,
+ 		arg->is_pmf_enabled = true;
+ 	}
+ 
++	arg->auth_mode = ath12k_mac_akm_to_wmi_auth(arvif->rekey_data.akm);
++
+ 	/* TODO: safe_mode_enabled (bypass 4-way handshake) flag req? */
+ }
+ 
+@@ -14438,6 +14466,47 @@ int ath12k_mac_op_remain_on_channel(struct ieee80211_hw *hw,
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_remain_on_channel);
+ 
++static void ath12k_mac_station_send_auth_mode(struct ath12k_link_vif *arvif)
++{
++	struct ieee80211_vif *vif = ath12k_ahvif_to_vif(arvif->ahvif);
++	struct ath12k *ar = arvif->ar;
++	struct ath12k_link_sta *arsta;
++	struct ieee80211_sta *ap_sta;
++	struct ath12k_sta *ahsta;
++
++	if (!ar || vif->type != NL80211_IFTYPE_STATION || !vif->cfg.assoc)
++		return;
++
++	struct ath12k_wmi_peer_assoc_arg *peer_arg __free(kfree) =
++					kzalloc_obj(*peer_arg);
++	if (!peer_arg)
++		return;
++
++	rcu_read_lock();
++
++	ap_sta = ieee80211_find_sta(vif, vif->cfg.ap_addr);
++	if (!ap_sta) {
++		rcu_read_unlock();
++		return;
++	}
++
++	ahsta = ath12k_sta_to_ahsta(ap_sta);
++	arsta = wiphy_dereference(ath12k_ar_to_hw(ar)->wiphy,
++				  ahsta->link[arvif->link_id]);
++	if (!arsta) {
++		rcu_read_unlock();
++		return;
++	}
++
++	ath12k_peer_assoc_prepare(ar, arvif, arsta, peer_arg, true);
++
++	rcu_read_unlock();
++
++	peer_arg->is_assoc = false;
++
++	ath12k_mac_peer_assoc(ar, peer_arg);
++}
++
+ void ath12k_mac_op_set_rekey_data(struct ieee80211_hw *hw,
+ 				  struct ieee80211_vif *vif,
+ 				  struct cfg80211_gtk_rekey_data *data)
+@@ -14466,6 +14535,11 @@ void ath12k_mac_op_set_rekey_data(struct ieee80211_hw *hw,
+ 
+ 	arvif->rekey_data.enable_offload = true;
+ 
++	if (rekey_data->akm != data->akm) {
++		rekey_data->akm = data->akm;
++		ath12k_mac_station_send_auth_mode(arvif);
++	}
++
+ 	ath12k_dbg_dump(ar->ab, ATH12K_DBG_MAC, "kck", NULL,
+ 			rekey_data->kck, NL80211_KCK_LEN);
+ 	ath12k_dbg_dump(ar->ab, ATH12K_DBG_MAC, "kek", NULL,
+diff --git a/drivers/net/wireless/ath/ath12k/wmi.c b/drivers/net/wireless/ath/ath12k/wmi.c
+--- a/drivers/net/wireless/ath/ath12k/wmi.c
++++ b/drivers/net/wireless/ath/ath12k/wmi.c
+@@ -2286,6 +2286,7 @@ int ath12k_wmi_send_peer_assoc_cmd(struct ath12k *ar,
+ 	cmd->peer_new_assoc = cpu_to_le32(arg->peer_new_assoc);
+ 	cmd->peer_associd = cpu_to_le32(arg->peer_associd);
+ 	cmd->punct_bitmap = cpu_to_le32(arg->punct_bitmap);
++	cmd->auth_mode = cpu_to_le32(arg->auth_mode);
+ 
+ 	ath12k_wmi_copy_peer_flags(cmd, arg,
+ 				   test_bit(ATH12K_FLAG_HW_CRYPTO_DISABLED,
+diff --git a/drivers/net/wireless/ath/ath12k/wmi.h b/drivers/net/wireless/ath/ath12k/wmi.h
+--- a/drivers/net/wireless/ath/ath12k/wmi.h
++++ b/drivers/net/wireless/ath/ath12k/wmi.h
+@@ -3285,6 +3285,19 @@ struct ath12k_wmi_rx_reorder_queue_remove_arg {
+ #define WMI_BF_SOUND_DIM_OFFSET_LSB	8
+ #define WMI_BF_SOUND_DIM_OFFSET_MASK	0x700
+ 
++enum wmi_auth_mode {
++	WMI_AUTH_NONE = 0,
++	WMI_AUTH_RSNA = 6,
++	WMI_AUTH_RSNA_PSK = 11,
++	WMI_AUTH_FT_RSNA = 13,
++	WMI_AUTH_FT_RSNA_PSK = 14,
++	WMI_AUTH_RSNA_PSK_SHA256 = 15,
++	WMI_AUTH_RSNA_8021X_SHA256 = 16,
++	WMI_AUTH_FT_RSNA_SAE = 23,
++	WMI_AUTH_WPA3_SAE = 27,
++	WMI_AUTH_WPA3_OWE = 28,
++};
++
+ enum wmi_peer_type {
+ 	WMI_PEER_TYPE_DEFAULT = 0,
+ 	WMI_PEER_TYPE_BSS = 1,
+@@ -3963,6 +3976,7 @@ struct ath12k_wmi_peer_assoc_arg {
+ 	u32 peer_eht_tx_mcs_set[WMI_MAX_EHTCAP_RATE_SET];
+ 	struct ath12k_wmi_ppe_threshold_arg peer_eht_ppet;
+ 	u32 punct_bitmap;
++	u32 auth_mode;
+ 	bool is_assoc;
+ 	struct peer_assoc_mlo_params ml;
+ 	bool eht_disable_mcs15;

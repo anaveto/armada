@@ -1002,6 +1002,9 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/1310-leds-htr3212-reinitialize-off-the-resume-path.patch`
   source: armada
   upstream: local
+- `patches/1311-wifi-ath12k-send-the-AKM-to-the-firmware-for-GTK-rekey-offload.patch`
+  source: armada
+  upstream: local
 
 - `patches/0624-drm-msm-a6xx-increase-gmu-fw-init-timeout.patch`
   source: https://github.com/RetroidPocket/linux/commit/ba970587a0e1203b6a0934b5b9174886b4c4d24c
