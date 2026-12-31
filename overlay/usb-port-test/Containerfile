@@ -1,0 +1,8 @@
+# TEST ONLY (branch nova-sleep-drain-test): a published test image with the right to send USB-C port commands.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY overlay/usb-port-test/usb-port-test.service /usr/lib/systemd/system/
+COPY --chmod=0755 overlay/usb-port-test/usb-port-test /usr/libexec/usb-port-test
+RUN systemctl enable usb-port-test.service && \
+    systemctl is-enabled usb-port-test.service && \
+    bootc container lint

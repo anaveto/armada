@@ -1,0 +1,14 @@
+#!/usr/bin/bash
+# TEST ONLY (branch nova-sleep-drain-test): the session sends USB-C port commands (UCSI) without root, so that
+# the Nova can run from its battery with the charger's cable in. The port is there once the ADSP has started.
+set -u
+d=/sys/kernel/debug
+for _ in $(seq 120); do
+    for c in "$d"/usb/ucsi/*/command; do
+        [ -e "$c" ] || continue
+        chmod 0711 "$d" && chmod 0755 "$d/usb" "$d/usb/ucsi" "${c%/*}" && chmod 0666 "$c" && exit 0
+    done
+    sleep 1
+done
+echo "no USB-C port in $d/usb/ucsi after 120 s" >&2
+exit 1

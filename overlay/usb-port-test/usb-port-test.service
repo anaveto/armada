@@ -1,0 +1,11 @@
+[Unit]
+Description=TEST ONLY: USB-C port commands without root
+After=sys-kernel-debug.mount
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/usb-port-test
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

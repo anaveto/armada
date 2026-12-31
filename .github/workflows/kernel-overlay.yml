@@ -27,6 +27,10 @@ on:
         description: "Published tag or digest to copy to the tag, without a build"
         type: string
         default: ""
+      port_test:
+        description: "Published tag to put overlay/usb-port-test on, without a kernel build"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -58,9 +62,53 @@ jobs:
           skopeo copy --all --preserve-digests "docker://${src}" "docker://${dest}:${TAG}"
           skopeo inspect --raw "docker://${dest}:${TAG}" | sha256sum
 
+  port-test:
+    name: USB-C port test layer
+    if: inputs.port_test
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - name: Free build space
+        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
+        with:
+          remove-codeql: true
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Build and push
+        env:
+          FROM: ${{ inputs.port_test }}
+        run: |
+          set -euo pipefail
+          for t in buildah skopeo runc; do
+            command -v "$t" >/dev/null || { sudo apt-get update; sudo apt-get install -y buildah skopeo runc; break; }
+          done
+          mkdir -p ~/.config/containers
+          printf '[engine]\nruntime = "runc"\n' > ~/.config/containers/containers.conf
+          dest="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/armada"
+          echo "${{ secrets.GITHUB_TOKEN }}" | buildah login -u "${{ github.actor }}" --password-stdin ghcr.io
+          digest=$(skopeo inspect --override-arch arm64 --format '{{.Digest}}' "docker://${dest}:${FROM}")
+          echo "On ${dest}@${digest}"
+          buildah build \
+            -f overlay/usb-port-test/Containerfile \
+            --build-arg "BASE_IMAGE=${dest}@${digest}" \
+            --security-opt=label=disable \
+            --storage-opt=overlay.mount_program= \
+            -t localhost/armada-port-test \
+            .
+          buildah push --storage-opt=overlay.mount_program= --digestfile "${RUNNER_TEMP}/digest" \
+            localhost/armada-port-test "docker://${dest}:${TAG}"
+          b=$(skopeo inspect --raw "docker://${dest}@${digest}" | jq -c '[.layers[].digest]')
+          skopeo inspect --raw "docker://${dest}@$(cat "${RUNNER_TEMP}/digest")" |
+            jq -e --argjson b "$b" '[.layers[].digest][0:($b | length)] == $b'
+          echo "PUSHED ${dest}@$(cat "${RUNNER_TEMP}/digest")"
+
   image:
     name: Overlay image
-    if: ${{ !inputs.from }}
+    if: ${{ !inputs.from && !inputs.port_test }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 330
     steps:
