@@ -204,6 +204,7 @@ v9_20260801_sachin_garg_media_iris_cache_work_mode_in_iris_set_stage.patch
 0908-power-supply-qcom-battmgr-rpnova-charge-limit.patch
 0579-watchdog-gunyah_wdt-Re-enable-the-watchdog-on-resume.patch
 0580-watchdog-gunyah_wdt-let-the-core-ping-for-longer-timeouts.patch
+0582-firmware-qcom-scm-Detect-Gunyah-by-Qualcomm-s-hypervisor-UID-too.patch
 0540-arm64-signal-reapply-the-ssbs-policy-on-sigreturn.patch
 
 # ============== SM8650 (AYANEO Pocket S2, KONKR Pocket FIT) ==============
