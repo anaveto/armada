@@ -1355,6 +1355,17 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   source: https://github.com/denialwm/linux-perpetua/commit/3664004f0da8
   upstream: unknown
   notes: With c53368376f27; the host's policy is read at each suspend.
+- `patches/0595-PCI-dwc-keep-the-controller-on-when-no-link-comes-back.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/20a2d2b2e316
+  upstream: unknown
+- `patches/0596-PCI-dwc-cycle-the-power-of-an-endpoint-lost-in-suspend.patch`
+  source: anaveto/armada
+  upstream: local
+  notes: A Wi-Fi chip that is off the link after suspend gets its power cut and restored in the same resume, as Qualcomm's cnss2 does after a lost link. Not run on a device yet.
+- `patches/0597-wifi-ath12k-ask-for-a-crash-dump-in-the-dump-mode-only.patch`
+  source: anaveto/armada
+  upstream: local
+  notes: Spares the reset after `0596` a wait of 90 s.
 - `patches/0594-TEST-switch-the-hand-over-of-the-PCIe-link.patch`
   source: anaveto/armada
   upstream: local

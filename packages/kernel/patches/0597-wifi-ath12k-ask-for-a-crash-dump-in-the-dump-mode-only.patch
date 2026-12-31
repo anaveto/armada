@@ -1,0 +1,27 @@
+Subject: [PATCH] wifi: ath12k: ask for a crash dump in the dump mode only
+
+The reset collects a crash dump first and waits for the firmware to hand it
+over. A firmware that was started afresh after a lost link, or that does not
+answer, never does: the wait lasts the whole MHI timeout of 90 s, and Wi-Fi
+is away for that long.
+
+Skip the dump unless the device is in its dump mode.
+---
+--- a/drivers/net/wireless/ath/ath12k/pci.c
++++ b/drivers/net/wireless/ath/ath12k/pci.c
+@@ -1330,6 +1330,15 @@
+ 	void *buf;
+ 	u32 dump_seg_sz[FW_CRASH_DUMP_TYPE_MAX] = {};
+ 
++	/*
++	 * Only a firmware in its dump mode hands a dump over. One that was
++	 * started afresh, or is gone, would use up the whole MHI timeout.
++	 */
++	if (mhi_get_exec_env(mhi_ctrl) != MHI_EE_RDDM) {
++		ath12k_warn(ab, "firmware is not in dump mode, no crash dump\n");
++		return;
++	}
++
+ 	ath12k_mhi_coredump(mhi_ctrl, false);
+ 
+ 	len = ath12k_pci_coredump_calculate_size(ab, dump_seg_sz);

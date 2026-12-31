@@ -1,0 +1,138 @@
+Subject: [PATCH] PCI: dwc: cycle the power of an endpoint lost in suspend
+
+A WCN7850 that keeps its power through suspend for wake-on-WLAN is
+sometimes off the link at resume ("Device not found", LTSSM in Detect),
+although the resume toggles PERST#. Nothing cuts its power until the next
+boot: Wi-Fi is gone, and on the Retroid Pocket Nova each of the three
+restarts tried in that state hung.
+
+Cut its power in the same resume and bring the link up again, as for an
+endpoint that is off in suspend. Qualcomm's downstream driver does so for a
+link that went down (cnss_pci_handle_linkdown(), then
+cnss_power_off_device() and cnss_qca6290_powerup()). The PCI core restores
+the config space, and ath12k's reset starts the firmware.
+
+Do the same when the endpoint got lost while the ADSP held the link. The
+PCI core does not restore devices that stayed in D0 through suspend-to-idle,
+so clear their skip_bus_pm mark first.
+
+Not run on a device yet.
+---
+diff --git a/drivers/pci/controller/dwc/pcie-designware-host.c b/drivers/pci/controller/dwc/pcie-designware-host.c
+index 8f77208..6536d22 100644
+--- a/drivers/pci/controller/dwc/pcie-designware-host.c
++++ b/drivers/pci/controller/dwc/pcie-designware-host.c
+@@ -1314,11 +1314,16 @@ int dw_pcie_resume_noirq(struct dw_pcie *pci)
+ 		goto err_deinit;
+ 
+ 	/*
++	 * An endpoint that kept its power for wakeup and is gone does not come
++	 * back by PERST# alone.
++	 *
+ 	 * Without a link the controller stays on all the same: the PCI core
+ 	 * goes on to resume the Root Port, and reading its registers with the
+ 	 * clocks off hangs the bus.
+ 	 */
+-	dw_pcie_wait_for_link(pci);
++	ret = dw_pcie_wait_for_link(pci);
++	if (ret && pci->pp.skip_pwrctrl_off)
++		return dw_pcie_resume_power_cycle(pci);
+ 
+ 	if (pci->pp.ops->post_init)
+ 		pci->pp.ops->post_init(&pci->pp);
+@@ -1334,3 +1339,28 @@ err_deinit:
+ 	return ret;
+ }
+ EXPORT_SYMBOL_GPL(dw_pcie_resume_noirq);
++
++/**
++ * dw_pcie_resume_power_cycle - Start an endpoint lost in suspend afresh
++ * @pci: DWC instance
++ *
++ * An endpoint that keeps its power through suspend to wake the system may not
++ * be on the link any more at resume. Cut its power and bring the link up as
++ * for an endpoint that was off in suspend. The PCI core restores its config
++ * space afterwards, its driver has to start it again.
++ *
++ * Return: 0 or the error of dw_pcie_resume_noirq().
++ */
++int dw_pcie_resume_power_cycle(struct dw_pcie *pci)
++{
++	dev_warn(pci->dev, "Endpoint lost in suspend, cycling its power\n");
++
++	pci->pp.skip_pwrctrl_off = false;
++	dw_pcie_stop_link(pci);
++	if (pci->pp.ops->deinit)
++		pci->pp.ops->deinit(&pci->pp);
++	pci->suspended = true;
++
++	return dw_pcie_resume_noirq(pci);
++}
++EXPORT_SYMBOL_GPL(dw_pcie_resume_power_cycle);
+diff --git a/drivers/pci/controller/dwc/pcie-designware.h b/drivers/pci/controller/dwc/pcie-designware.h
+index 1d21394..a08ed88 100644
+--- a/drivers/pci/controller/dwc/pcie-designware.h
++++ b/drivers/pci/controller/dwc/pcie-designware.h
+@@ -861,6 +861,7 @@ const char *dw_pcie_ltssm_status_string(enum dw_pcie_ltssm ltssm);
+ #ifdef CONFIG_PCIE_DW_HOST
+ int dw_pcie_suspend_noirq(struct dw_pcie *pci);
+ int dw_pcie_resume_noirq(struct dw_pcie *pci);
++int dw_pcie_resume_power_cycle(struct dw_pcie *pci);
+ void dw_handle_msi_irq(struct dw_pcie_rp *pp);
+ void dw_pcie_msi_init(struct dw_pcie_rp *pp);
+ int dw_pcie_msi_host_init(struct dw_pcie_rp *pp);
+@@ -882,6 +883,11 @@ static inline int dw_pcie_resume_noirq(struct dw_pcie *pci)
+ 	return 0;
+ }
+ 
++static inline int dw_pcie_resume_power_cycle(struct dw_pcie *pci)
++{
++	return 0;
++}
++
+ static inline void dw_handle_msi_irq(struct dw_pcie_rp *pp) { }
+ 
+ static inline void dw_pcie_msi_init(struct dw_pcie_rp *pp)
+diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
+index c938a8d..8e2af93 100644
+--- a/drivers/pci/controller/dwc/pcie-qcom.c
++++ b/drivers/pci/controller/dwc/pcie-qcom.c
+@@ -2529,12 +2529,20 @@ static int qcom_pcie_drv_suspend(struct qcom_pcie *pcie)
+ 	return 0;
+ }
+ 
++static int qcom_pcie_restore_one(struct pci_dev *pdev, void *data)
++{
++	pdev->skip_bus_pm = false;
++
++	return 0;
++}
++
+ static int qcom_pcie_drv_resume(struct qcom_pcie *pcie)
+ {
+ 	union phy_notify exit = { .pcie_state = PHY_PCIE_DRV_EXIT };
+ 	struct qcom_pcie_resources_2_7_0 *res = &pcie->res.v2_7_0;
+ 	struct device *dev = pcie->pci->dev;
+ 	struct qcom_pcie_port *port;
++	bool up;
+ 	int ret;
+ 
+ 	pcie->drv_active = false;
+@@ -2556,6 +2564,17 @@ static int qcom_pcie_drv_resume(struct qcom_pcie *pcie)
+ 		ret = qcom_pcie_drv_send(pcie, QCOM_PCIE_DRV_CMD_DISABLE);
+ 	qcom_pcie_drv_l1ss_timeout_irq(pcie, false);
+ 
++	/*
++	 * The endpoint got lost while the ADSP held the link. The PCI core
++	 * leaves devices alone that stayed in D0: have it restore these.
++	 */
++	if (read_poll_timeout(dw_pcie_link_up, up, up, 1000, 100000, false,
++			      pcie->pci)) {
++		pci_walk_bus(pcie->pci->pp.bridge->bus, qcom_pcie_restore_one,
++			     NULL);
++		ret = dw_pcie_resume_power_cycle(pcie->pci);
++	}
++
+ 	qcom_pcie_icc_opp_update(pcie);
+ 
+ 	return ret;

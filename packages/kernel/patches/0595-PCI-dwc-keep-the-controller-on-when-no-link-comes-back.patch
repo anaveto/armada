@@ -1,0 +1,45 @@
+From: HYP0x08 <31369487+HYP0x08@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 06:24:34 -0800
+Subject: [PATCH] PCI: dwc: keep the controller on when no link comes back at resume
+
+dw_pcie_resume_noirq() turns the controller off again when the link does
+not train, and returns an error. The PCI core goes on to resume the Root
+Port all the same, and reading its registers with the clocks off hangs the
+bus: a Wi-Fi chip that does not answer after sleep takes the whole phone
+down.
+
+Leave the controller on. Config accesses to the missing device then fail as
+for any other that is gone.
+
+[armada: linux-perpetua 20a2d2b2e316]
+---
+diff --git a/drivers/pci/controller/dwc/pcie-designware-host.c b/drivers/pci/controller/dwc/pcie-designware-host.c
+index 0672225..8f77208 100644
+--- a/drivers/pci/controller/dwc/pcie-designware-host.c
++++ b/drivers/pci/controller/dwc/pcie-designware-host.c
+@@ -1313,9 +1313,12 @@ int dw_pcie_resume_noirq(struct dw_pcie *pci)
+ 	if (ret)
+ 		goto err_deinit;
+ 
+-	ret = dw_pcie_wait_for_link(pci);
+-	if (ret == -ETIMEDOUT)
+-		goto err_stop_link;
++	/*
++	 * Without a link the controller stays on all the same: the PCI core
++	 * goes on to resume the Root Port, and reading its registers with the
++	 * clocks off hangs the bus.
++	 */
++	dw_pcie_wait_for_link(pci);
+ 
+ 	if (pci->pp.ops->post_init)
+ 		pci->pp.ops->post_init(&pci->pp);
+@@ -1324,9 +1327,6 @@ int dw_pcie_resume_noirq(struct dw_pcie *pci)
+ 
+ 	return 0;
+ 
+-err_stop_link:
+-	dw_pcie_stop_link(pci);
+-
+ err_deinit:
+ 	if (pci->pp.ops->deinit)
+ 		pci->pp.ops->deinit(&pci->pp);
