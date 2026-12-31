@@ -1,0 +1,45 @@
+Subject: [PATCH] TEST ONLY: let a sleep or a wake hang in the kernel on request
+
+Not for a device in use. Module parameter hang=2 keeps the device resume of
+the next wake from ending, hang=3 the device suspend of the next sleep. The
+watchdog has to end both.
+---
+--- a/drivers/watchdog/gunyah_wdt.c
++++ b/drivers/watchdog/gunyah_wdt.c
+@@ -223,7 +223,7 @@
+ 
+ static void gunyah_wdt_shutdown(struct platform_device *pdev)
+ {
+-	while (READ_ONCE(hang))
++	while (READ_ONCE(hang) == 1)
+ 		msleep(1000);
+ }
+ 
+@@ -247,8 +247,26 @@
+ 	return 0;
+ }
+ 
+-static DEFINE_NOIRQ_DEV_PM_OPS(gunyah_wdt_pm_ops, gunyah_wdt_suspend, gunyah_wdt_resume);
++/* TEST ONLY: 2 = a wake hangs in the kernel's device resume, 3 = a sleep hangs in its device suspend */
++static int gunyah_wdt_hang_suspend(struct device *dev)
++{
++	while (READ_ONCE(hang) == 3)
++		msleep(1000);
++	return 0;
++}
++
++static int gunyah_wdt_hang_resume(struct device *dev)
++{
++	while (READ_ONCE(hang) == 2)
++		msleep(1000);
++	return 0;
++}
+ 
++static const struct dev_pm_ops gunyah_wdt_pm_ops = {
++	SYSTEM_SLEEP_PM_OPS(gunyah_wdt_hang_suspend, gunyah_wdt_hang_resume)
++	NOIRQ_SYSTEM_SLEEP_PM_OPS(gunyah_wdt_suspend, gunyah_wdt_resume)
++};
++
+ /*
+  * Gunyah watchdog is a vendor-specific hypervisor interface provided by the
+  * Gunyah hypervisor. Using QCOM SCM driver to detect Gunyah watchdog SMCCC
