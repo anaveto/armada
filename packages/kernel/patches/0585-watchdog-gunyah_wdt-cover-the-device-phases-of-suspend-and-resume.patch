@@ -1,0 +1,21 @@
+Subject: [PATCH] watchdog: gunyah_wdt: stay armed until the last step of suspend
+
+The watchdog is off from the driver's suspend to its resume callback. A
+kernel that hangs in another device's callback after or before that is not
+covered: the device neither sleeps nor wakes, and only a forced power-off
+ends it.
+
+Stop it in the noirq phase and start it again there, as iTCO_wdt and
+wdat_wdt do. The hang then ends when userspace's timeout runs out.
+---
+--- a/drivers/watchdog/gunyah_wdt.c
++++ b/drivers/watchdog/gunyah_wdt.c
+@@ -237,7 +237,7 @@
+ 	return 0;
+ }
+ 
+-static DEFINE_SIMPLE_DEV_PM_OPS(gunyah_wdt_pm_ops, gunyah_wdt_suspend, gunyah_wdt_resume);
++static DEFINE_NOIRQ_DEV_PM_OPS(gunyah_wdt_pm_ops, gunyah_wdt_suspend, gunyah_wdt_resume);
+ 
+ /*
+  * Gunyah watchdog is a vendor-specific hypervisor interface provided by the
