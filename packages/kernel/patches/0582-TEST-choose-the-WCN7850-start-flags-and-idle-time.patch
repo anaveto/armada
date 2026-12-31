@@ -10,6 +10,8 @@ Not for a device in use. Finds why a connected chip draws 90 to 100 mA in s2idle
 
 At their defaults the driver behaves as without the patch.
 ---
+diff --git a/drivers/net/wireless/ath/ath12k/qmi.c b/drivers/net/wireless/ath/ath12k/qmi.c
+index bdae9dd..31af9fe 100644
 --- a/drivers/net/wireless/ath/ath12k/qmi.c
 +++ b/drivers/net/wireless/ath/ath12k/qmi.c
 @@ -5,6 +5,7 @@
@@ -36,7 +38,7 @@ At their defaults the driver behaves as without the patch.
  static const struct qmi_elem_info wlfw_host_mlo_chip_info_s_v01_ei[] = {
  	{
  		.data_type      = QMI_UNSIGNED_1_BYTE,
-@@ -2482,6 +2492,13 @@
+@@ -2482,6 +2492,13 @@ int ath12k_qmi_host_cap_send(struct ath12k_base *ab)
  		 */
  		req.nm_modem |= SLEEP_CLOCK_SELECT_INTERNAL_BIT;
  		req.nm_modem |= PLATFORM_CAP_PCIE_GLOBAL_RESET;
@@ -50,6 +52,8 @@ At their defaults the driver behaves as without the patch.
  	}
  
  	ret = ath12k_host_cap_parse_mlo(ab, &req);
+diff --git a/drivers/net/wireless/ath/ath12k/wow.c b/drivers/net/wireless/ath/ath12k/wow.c
+index f641b28..9413e3b 100644
 --- a/drivers/net/wireless/ath/ath12k/wow.c
 +++ b/drivers/net/wireless/ath/ath12k/wow.c
 @@ -6,6 +6,7 @@
@@ -60,11 +64,10 @@ At their defaults the driver behaves as without the patch.
  #include <net/addrconf.h>
  #include <net/if_inet6.h>
  #include <net/ipv6.h>
-@@ -28,6 +29,38 @@
- 	.pattern_max_len = WOW_MAX_PATTERN_SIZE,
+@@ -29,6 +30,38 @@ static const struct wiphy_wowlan_support ath12k_wowlan_support = {
  	.max_pkt_offset = WOW_MAX_PKT_OFFSET,
  };
-+
+ 
 +/*
 + * TEST ONLY: ms without a frame after which the chip dozes in WoW. 0: the
 + * driver's value (100) stays. Above 0 the station's power save is also switched
@@ -96,10 +99,11 @@ At their defaults the driver behaves as without the patch.
 +			 arvif->vdev_id, arvif->ahvif->ps, sleep ? ms : 100, ret, ret2);
 +	}
 +}
- 
++
  static inline bool ath12k_wow_is_p2p_vdev(struct ath12k_vif *ahvif)
  {
-@@ -925,6 +958,8 @@
+ 	return (ahvif->vdev_subtype == WMI_VDEV_SUBTYPE_P2P_DEVICE ||
+@@ -956,6 +989,8 @@ int ath12k_wow_op_suspend(struct ieee80211_hw *hw,
  		goto cleanup;
  	}
  
@@ -108,12 +112,12 @@ At their defaults the driver behaves as without the patch.
  	ret = ath12k_wow_enable(ar);
  	if (ret) {
  		ath12k_warn(ar->ab, "failed to start wow: %d\n", ret);
-@@ -1014,6 +1049,8 @@
+@@ -1054,6 +1089,8 @@ int ath12k_wow_op_resume(struct ieee80211_hw *hw)
  		goto exit;
  	}
  
 +	ath12k_wow_test_ps(ar, false);
 +
+ 	return 0;
+ 
  exit:
- 	if (ret) {
- 		switch (ah->state) {
