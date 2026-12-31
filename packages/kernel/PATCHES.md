@@ -385,6 +385,9 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   source: armada
   upstream: local
   notes: Supply and load from Qualcomm's kalama device tree (`vdda-qref-supply = <&pm_v6e_l1>`, 30 mA).
+- `patches/0577-TEST-log-the-UFS-PHY-supplies-and-restart-after-a-lost-storage.patch`
+  source: armada
+  upstream: local
 - `patches/0537-usb-xhci-pci-renesas-let-the-controller-power-off-in-suspend.patch`
   source: armada
   upstream: local
