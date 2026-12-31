@@ -7,7 +7,6 @@ RUN dnf -y install gcc binutils make bc bison flex openssl-devel elfutils-libelf
     perl-interpreter python3 findutils diffutils gawk grep sed coreutils hostname gzip kmod
 COPY --from=base /usr/lib/modules/7.2.6/kernel/drivers/net/wireless/ath/ath12k/ath12k.ko /ref.ko
 COPY overlay/gunyah-wdt-test/ /m/
-COPY packages/kernel/patches/0000-tools-linux-types.h-Add-128-bit-integer-types-for-arm64-UAPI-structures.patch /tools-types.patch
 RUN /m/build.sh
 
 FROM base

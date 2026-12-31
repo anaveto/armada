@@ -4,7 +4,7 @@ set -euxo pipefail
 V=7.2.6
 curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$V.tar.xz" | tar -xJ -C /
 cd "/linux-$V"
-patch -p1 -F0 -s < /tools-types.patch
+patch -p1 -F0 -s < /m/tools-types.patch
 cp /m/config .config
 make ARCH=arm64 olddefconfig >/dev/null
 diff /m/config .config || true
