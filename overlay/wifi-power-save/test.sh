@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-HOOK="$ROOT/overlay/wifi-power-save/60-wifi-power-save"
+HOOK="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/60-wifi-power-save"
 [ -x "$HOOK" ]
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
