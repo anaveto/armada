@@ -1,0 +1,81 @@
+#!/usr/bin/python3 -I
+"""TEST ONLY. Reads the power chip's own log of resets and starts, written by the chip and the boot loader and kept
+over a power-off by the button: PMK8550 memory cells 0x7400 and 0x7500 (Qualcomm's pmic-pon-log.c and kalama-pmic-overlay.dtsi).
+Tells whether a watchdog's reset came before the button. Writes it at each start to /var/log/reset-log/."""
+import glob, os, sys, time
+
+FIRST, LAST, SIZE = 0x4b, 0xbf, 0xbf - 0x4b + 1
+STATE = ['FAULT', 'PON', 'POFF', 'ON', 'RESET', 'OFF', 'FAULT', 'WARM_RESET']
+TYPE = {1: 'WARM_RESET', 4: 'SHUTDOWN', 7: 'HARD_RESET'}
+PON = {0x84: 'PS_HOLD', 0x85: 'HARD_RESET', 0x86: 'RESIN_N', 0x87: 'KPDPWR_N (power button)', 0x621: 'RTC_ALARM', 0x640: 'SMPL', 0x71c2: 'USB_CHARGER'}
+RESET = {0x80: 'KPDPWR_N_S2 (power button held)', 0x81: 'RESIN_N_S2', 0x82: 'KPDPWR_N_AND_RESIN_N_S2', 0x83: 'PMIC_WATCHDOG_S2',
+         0x84: 'PS_HOLD', 0x85: 'SW_RESET', 0x86: 'RESIN_N_DEBOUNCE', 0x87: 'KPDPWR_N_DEBOUNCE'}
+EVENT = {2: 'OTP copy', 3: 'trim', 4: 'XVLO check', 5: 'PMICs detected', 8: 'warm reset count', 9: 'fault reason 1 and 2', 0xa: 'fault reason 3',
+         0xb: 'PBS PC at fault', 0xc: 'fundamental reset', 0xd: 'begin PON sequence', 0xe: 'PON successful', 0xf: 'waiting on PS_HOLD',
+         0x20: 'VREG check'}
+
+
+def read(path, start, n):
+    """n registers from start, of regmap's debugfs file (lines of 'rrrr: vv')"""
+    fd, out = os.open(path, os.O_RDONLY), {}
+    try:
+        while len(out) < n:
+            b = os.pread(fd, 9 * (n - len(out)), 9 * (start + len(out)))
+            if not b:
+                break
+            for line in b.decode().splitlines():
+                r, v = line.split(': ')
+                out[int(r, 16)] = None if 'X' in v else int(v, 16)
+    finally:
+        os.close(fd)
+    return [out.get(start + i) for i in range(n)]
+
+
+def entries(a, b):
+    """the log's entries, oldest first: state, event, data"""
+    ring = a[FIRST:LAST + 1] + b[FIRST:LAST + 1]
+    end = a[0x47] * SIZE + a[0x46] - FIRST
+    count = len(ring) // 4
+    for i in range(count):
+        e = [ring[(end - 4 * count + 4 * i + j) % len(ring)] for j in range(4)]
+        if any(e):
+            yield e[0], e[1], e[2] << 8 | e[3]
+
+
+def text(state, event, data):
+    s = STATE[state] if state < 8 else hex(state)
+    if event == 1:
+        return s, 'START by ' + PON.get(data, hex(data))
+    if event == 6:
+        return s, 'RESET by ' + RESET.get(data, hex(data))
+    if event == 7:
+        return s, 'reset type ' + TYPE.get(data & 0xff, hex(data))
+    if 0x10 <= event <= 0x1c:
+        return s, 'PMIC %d fault %#06x' % (event - 0xf, data)
+    return s, '%s %#06x' % (EVENT.get(event, 'event %#x' % event), data)
+
+
+def main():
+    os.makedirs('/var/log/reset-log', exist_ok=True)
+    boot = open('/proc/sys/kernel/random/boot_id').read().strip()
+    out = [time.strftime('%Y-%m-%d %H:%M:%S ', time.gmtime()) + boot]
+    try:
+        path = glob.glob('/sys/kernel/debug/regmap/0-00*/registers')
+        out.append(' '.join(path))
+        a, b = read(path[0], 0x7400, 256), read(path[0], 0x7500, 256)
+        raw = {'7400': a, '7500': b, '1300': read(path[0], 0x1300, 256), '0800': read(path[0], 0x800, 256)}
+        for n, v in raw.items():
+            out += ['raw %s+%02x %s' % (n, i, ' '.join('XX' if x is None else '%02x' % x for x in v[i:i + 32])) for i in range(0, 256, 32)]
+        out += ['%-10s %s' % text(*e) for e in entries(a, b)]
+    except Exception as e:
+        out.append('FAILED %r' % e)
+    t = '\n'.join(out) + '\n'
+    print(t)
+    with open(time.strftime('/var/log/reset-log/%Y%m%d-%H%M%S.txt', time.gmtime()), 'w') as f:
+        f.write(t)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+if __name__ == '__main__':
+    main()

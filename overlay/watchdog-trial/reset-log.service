@@ -1,0 +1,10 @@
+[Unit]
+Description=TEST: the power chip's log of resets and starts
+After=local-fs.target sys-kernel-debug.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/reset-log
+
+[Install]
+WantedBy=multi-user.target
