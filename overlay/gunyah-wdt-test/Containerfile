@@ -3,10 +3,11 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE} AS base
 
 FROM registry.fedoraproject.org/fedora@sha256:0c6072366ebf8ea1c8c0f3a118aad3e9a9247d3065d499e54d62968f69351966 AS module
-RUN dnf -y install gcc binutils make bc bison flex openssl-devel elfutils-libelf-devel dwarves xz curl tar \
+RUN dnf -y install gcc binutils make bc bison flex openssl-devel elfutils-libelf-devel dwarves xz curl tar patch \
     perl-interpreter python3 findutils diffutils gawk grep sed coreutils hostname gzip kmod
 COPY --from=base /usr/lib/modules/7.2.6/kernel/drivers/net/wireless/ath/ath12k/ath12k.ko /ref.ko
 COPY overlay/gunyah-wdt-test/ /m/
+COPY packages/kernel/patches/0000-tools-linux-types.h-Add-128-bit-integer-types-for-arm64-UAPI-structures.patch /tools-types.patch
 RUN /m/build.sh
 
 FROM base
