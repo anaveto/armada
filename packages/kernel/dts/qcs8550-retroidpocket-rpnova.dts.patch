@@ -30,7 +30,7 @@ diff --git a/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-rpnova.dts b/arch/ar
 +		rotation = <0>;
  	};
  };
-@@ -33,3 +51,8 @@
+@@ -33,3 +51,12 @@
  	trigger-left-deadzone = <100>;
  	trigger-right-deadzone = <100>;
  };
@@ -38,4 +38,8 @@ diff --git a/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-rpnova.dts b/arch/ar
 +&remoteproc_adsp {
 +	firmware-name = "qcom/sm8550/retroidpocket/rpnova/adsp.mbn",
 +			"qcom/sm8550/retroidpocket/rpnova/adsp_dtb.mbn";
++};
++
++&ufs_mem_phy {
++	vdda-qref-supply = <&vreg_l1e_0p88>;
 +};

@@ -1,0 +1,23 @@
+Subject: [PATCH] phy: qcom-qmp-ufs: vote for the QREF supply on SM8550
+
+The reference clock buffer (QREF) of the SM8550 UFS PHY has its own supply.
+Qualcomm's downstream tree lists it for the PHY (vdda-qref-supply =
+<&pm_v6e_l1>, 30 mA, kalama-mtp.dtsi and kalama-qrd.dtsi), and
+phy-qcom-ufs.c turns it on before the PHY's other supplies. This driver
+does not know the supply, so whether QREF has power, and in which regulator
+mode, depends on the other users of the rail (DSI PHY, PCIe PHY, USB PHY).
+
+Take the supply with its downstream load, as qmp-pcie does for its own
+vdda-qref on this SoC.
+---
+Only in a: Oops.rej
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
+@@ -1295,6 +1295,7 @@
+ static const struct regulator_bulk_data sm8550_ufsphy_vreg_l[] = {
+ 	{ .supply = "vdda-phy", .init_load_uA = 188000 },
+ 	{ .supply = "vdda-pll", .init_load_uA = 18300 },
++	{ .supply = "vdda-qref", .init_load_uA = 30000 },
+ };
+ 
+ static const struct regulator_bulk_data sm8650_ufsphy_vreg_l[] = {
