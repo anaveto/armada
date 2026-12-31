@@ -1,0 +1,140 @@
+From: Doctor Logix <doctor.logix@gmail.com>
+Date: Thu, 24 Dec 2026 02:01:32 +0100
+Subject: [PATCH] wifi: ath12k: leave a crash found on WoW resume to the reset
+
+When the firmware crashed around a wakeup, ath12k_wow_op_resume() asked
+mac80211 to restart the hardware at once. The reset that brings the
+firmware back needs the wiphy lock, which the resume holds, so that
+start always failed. mac80211 then forgot its interfaces without
+removing them from the driver, the device state went to OFF, and the
+reset skipped ath12k_core_halt(). ar->arvifs kept the old interface.
+
+Bringing the interface up again initialised the list head of an entry
+that was still linked, which left it pointing at itself. The next scan
+walked the list in ath12k_mac_txpower_recalc() forever with the wiphy
+lock held, and everything that needs it or the RTNL hung.
+
+Finish the resume instead and let the reset halt and restart the device,
+as after a crash while awake. Queue the reset if the firmware did not
+report a crash but no longer answers.
+
+Tested on the RedMagic 11 Pro by crashing the firmware on wakeup: the
+old code hangs in the scan above, with this one Wi-Fi reconnects.
+[anaveto: 7.2.6 has no ath12k_core_resume_wow(), the resume callback alone is changed]
+---
+diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
+index f71355f..9e8693c 100644
+--- a/drivers/net/wireless/ath/ath12k/core.c
++++ b/drivers/net/wireless/ath/ath12k/core.c
+@@ -1761,6 +1761,18 @@ exit_restart:
+ 	complete(&ab->restart_completed);
+ }
+ 
++/* Reset a firmware that crashed or no longer answers, and restart mac80211 */
++void ath12k_core_queue_reset(struct ath12k_base *ab)
++{
++	if (test_bit(ATH12K_FLAG_UNREGISTERING, &ab->dev_flags))
++		return;
++
++	set_bit(ATH12K_FLAG_CRASH_FLUSH, &ab->dev_flags);
++	set_bit(ATH12K_FLAG_RECOVERY, &ab->dev_flags);
++	queue_work(ab->workqueue_aux, &ab->reset_work);
++}
++EXPORT_SYMBOL(ath12k_core_queue_reset);
++
+ static void ath12k_core_reset(struct work_struct *work)
+ {
+ 	struct ath12k_base *ab = container_of(work, struct ath12k_base, reset_work);
+diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
+index 7a7f95b..f23fa4e 100644
+--- a/drivers/net/wireless/ath/ath12k/core.h
++++ b/drivers/net/wireless/ath/ath12k/core.h
+@@ -1336,6 +1336,7 @@ int ath12k_core_check_dt(struct ath12k_base *ath12k);
+ int ath12k_core_check_smbios(struct ath12k_base *ab);
+ void ath12k_core_halt(struct ath12k *ar);
+ void ath12k_core_firmware_crashed(struct ath12k_base *ab);
++void ath12k_core_queue_reset(struct ath12k_base *ab);
+ int ath12k_core_resume_early(struct ath12k_base *ab);
+ int ath12k_core_resume(struct ath12k_base *ab);
+ int ath12k_core_suspend(struct ath12k_base *ab);
+diff --git a/drivers/net/wireless/ath/ath12k/mhi.c b/drivers/net/wireless/ath/ath12k/mhi.c
+index 938bde5..1cecddb 100644
+--- a/drivers/net/wireless/ath/ath12k/mhi.c
++++ b/drivers/net/wireless/ath/ath12k/mhi.c
+@@ -155,11 +155,7 @@ static void ath12k_mhi_op_status_cb(struct mhi_controller *mhi_cntrl,
+ 			break;
+ 		}
+ 
+-		if (!(test_bit(ATH12K_FLAG_UNREGISTERING, &ab->dev_flags))) {
+-			set_bit(ATH12K_FLAG_CRASH_FLUSH, &ab->dev_flags);
+-			set_bit(ATH12K_FLAG_RECOVERY, &ab->dev_flags);
+-			queue_work(ab->workqueue_aux, &ab->reset_work);
+-		}
++		ath12k_core_queue_reset(ab);
+ 		break;
+ 	default:
+ 		break;
+diff --git a/drivers/net/wireless/ath/ath12k/wow.c b/drivers/net/wireless/ath/ath12k/wow.c
+index 5295c70..a24ffc8 100644
+--- a/drivers/net/wireless/ath/ath12k/wow.c
++++ b/drivers/net/wireless/ath/ath12k/wow.c
+@@ -996,6 +996,15 @@ int ath12k_wow_op_resume(struct ieee80211_hw *hw)
+ 
+ 	lockdep_assert_wiphy(hw->wiphy);
+ 
++	/*
++	 * The firmware crashed while suspended. The reset starts it again and
++	 * restarts mac80211, as after any other crash. It leaves the interrupts
++	 * for the restart to enable.
++	 */
++	if (test_bit(ATH12K_FLAG_RECOVERY, &ar->ab->dev_flags) ||
++	    ah->state == ATH12K_HW_STATE_RESTARTING)
++		return 0;
++
+ 	ret = ath12k_hif_resume(ar->ab);
+ 	if (ret) {
+ 		ath12k_warn(ar->ab, "failed to resume hif: %d\n", ret);
+@@ -1038,26 +1047,26 @@ int ath12k_wow_op_resume(struct ieee80211_hw *hw)
+ 		goto exit;
+ 	}
+ 
++	return 0;
++
+ exit:
+-	if (ret) {
+-		switch (ah->state) {
+-		case ATH12K_HW_STATE_ON:
+-			ah->state = ATH12K_HW_STATE_RESTARTING;
+-			ret = 1;
+-			break;
+-		case ATH12K_HW_STATE_OFF:
+-		case ATH12K_HW_STATE_RESTARTING:
+-		case ATH12K_HW_STATE_RESTARTED:
+-		case ATH12K_HW_STATE_WEDGED:
+-		case ATH12K_HW_STATE_TM:
+-			ath12k_warn(ar->ab, "encountered unexpected device state %d on resume, cannot recover\n",
+-				    ah->state);
+-			ret = -EIO;
+-			break;
+-		}
++	if (ah->state != ATH12K_HW_STATE_ON) {
++		ath12k_warn(ar->ab, "encountered unexpected device state %d on resume, cannot recover\n",
++			    ah->state);
++		return -EIO;
+ 	}
+ 
+-	return ret;
++	/*
++	 * The firmware is gone. Asking mac80211 to restart the hardware here
++	 * would start it before the reset, which needs the wiphy lock, has
++	 * brought the firmware back. That start fails, and mac80211 forgets
++	 * its interfaces without removing them from ar->arvifs. Resume as if
++	 * nothing happened and leave the restart to the reset.
++	 */
++	if (!test_bit(ATH12K_FLAG_RECOVERY, &ar->ab->dev_flags))
++		ath12k_core_queue_reset(ar->ab);
++
++	return 0;
+ }
+ EXPORT_SYMBOL(ath12k_wow_op_resume);
+ 

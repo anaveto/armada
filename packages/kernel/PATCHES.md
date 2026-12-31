@@ -466,10 +466,6 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/0573-wifi-ath12k-do-not-enter-WoW-without-a-link.patch`
   source: armada
   upstream: local
-- `patches/0583-wifi-ath12k-let-a-connected-station-doze-in-WoW.patch`
-  source: anaveto/armada
-  upstream: local
-  notes: Mainline never sends the station power save to the WCN7850 (fixed in 4b66d18918f8, reverted in 9222582ec524 for its throughput). On in sleep only.
 - `patches/0574-PCI-dwc-poll-for-link-up-in-10-ms-steps-above-5-GTs.patch`
   source: armada
   upstream: local
@@ -1340,6 +1336,46 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/1183-wifi-ath12k-associate-WCN7750-as-HE-on-6-GHz.patch`
   source: armada
   upstream: local
+- `patches/0586-wifi-ath12k-do-not-wait-for-MHI-on-a-device-that-crashed-in-suspend.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/65e2debbae3d
+  upstream: unknown
+- `patches/0587-wifi-ath12k-retry-WoW-entry-off-the-beacon-phase-the-firmware-refused.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/a7f2e744bbdb
+  upstream: unknown
+- `patches/0588-wifi-ath12k-find-the-peer-of-group-frames-received-in-power-save.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/7cc401cc3223
+  upstream: unknown
+- `patches/0589-wifi-ath12k-leave-a-crash-found-on-WoW-resume-to-the-reset.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/e6ba077a9fb1
+  upstream: unknown
+  notes: Fitted to 7.2.6, where only the WoW callbacks of mac80211 are used.
+- `patches/0590-wifi-ath12k-do-not-suspend-during-a-firmware-reset.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/d32e80ceb7cc
+  upstream: unknown
+  notes: Fitted to 7.2.6, where only the WoW callbacks of mac80211 are used.
+- `patches/0591-wifi-ath12k-station-power-save-reaches-the-firmware.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/7c98a10e6bb7
+  upstream: unknown
+  notes: Fitted to 7.2.6, which has no DTIM policy yet; its enum comes from af50baccaa5f. `overlay/wifi-power-save` allows it in sleep only: awake it slows downloads (9222582ec524).
+- `patches/0592-PCI-qcom-hand-the-link-to-the-ADSP-through-suspend.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/86a6e912ff22
+  upstream: unknown
+  notes: With dcb9f8e8d5cd and 628959b1f444, fitted to 7.2.6 and to `0566` (PCIe GDSCs that collapse) and `0571` (WAKE#). Used by boards with `qcom,drv-supported`: the Retroid Pocket Nova.
+- `patches/0593-wifi-ath12k-wake-on-WLAN-for-a-host-that-keeps-the-link.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/3664004f0da8
+  upstream: unknown
+  notes: With c53368376f27; the host's policy is read at each suspend.
+- `patches/0595-PCI-dwc-keep-the-controller-on-when-no-link-comes-back.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/20a2d2b2e316
+  upstream: unknown
+- `patches/0596-PCI-dwc-cycle-the-power-of-an-endpoint-lost-in-suspend.patch`
+  source: anaveto/armada
+  upstream: local
+  notes: A Wi-Fi chip that is off the link after suspend gets its power cut and restored in the same resume, as Qualcomm's cnss2 does after a lost link. Not run on a device yet.
+- `patches/0597-wifi-ath12k-ask-for-a-crash-dump-in-the-dump-mode-only.patch`
+  source: anaveto/armada
+  upstream: local
+  notes: Spares the reset after `0596` a wait of 90 s.
 
 - `patches/0515a-input-rsinput-accept-large-uart-batches.patch`
   source: armada

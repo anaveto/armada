@@ -1,0 +1,82 @@
+From: Doctor Logix <doctor.logix@gmail.com>
+Date: Thu, 24 Dec 2026 02:05:55 +0100
+Subject: [PATCH] wifi: ath12k: do not suspend during a firmware reset
+
+A phone suspends again seconds after a wakeup. If the firmware crashed
+in that wakeup, the reset is still running: WoW cannot be set up,
+mac80211 takes the interfaces down, and its restart on resume fails, so
+Wi-Fi stays off until the user toggles it.
+
+Refuse to suspend while a reset runs, for 20 s at most. If it does not
+finish by then, suspend without a firmware instead of failing every
+suspend.
+[anaveto: 7.2.6 has no ath12k_core_suspend_wow(), the suspend callback alone is changed]
+---
+diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
+index 9e8693c..917296c 100644
+--- a/drivers/net/wireless/ath/ath12k/core.c
++++ b/drivers/net/wireless/ath/ath12k/core.c
+@@ -1767,12 +1767,24 @@ void ath12k_core_queue_reset(struct ath12k_base *ab)
+ 	if (test_bit(ATH12K_FLAG_UNREGISTERING, &ab->dev_flags))
+ 		return;
+ 
++	WRITE_ONCE(ab->reset_queued, jiffies);
+ 	set_bit(ATH12K_FLAG_CRASH_FLUSH, &ab->dev_flags);
+ 	set_bit(ATH12K_FLAG_RECOVERY, &ab->dev_flags);
+ 	queue_work(ab->workqueue_aux, &ab->reset_work);
+ }
+ EXPORT_SYMBOL(ath12k_core_queue_reset);
+ 
++/*
++ * The system must not suspend halfway through a reset, but a reset that does
++ * not finish must not keep it awake either.
++ */
++bool ath12k_core_reset_pending(struct ath12k_base *ab)
++{
++	return test_bit(ATH12K_FLAG_RECOVERY, &ab->dev_flags) &&
++	       time_before(jiffies, READ_ONCE(ab->reset_queued) +
++				    ATH12K_RESET_TIMEOUT_HZ);
++}
++
+ static void ath12k_core_reset(struct work_struct *work)
+ {
+ 	struct ath12k_base *ab = container_of(work, struct ath12k_base, reset_work);
+diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
+index f23fa4e..eb5fb61 100644
+--- a/drivers/net/wireless/ath/ath12k/core.h
++++ b/drivers/net/wireless/ath/ath12k/core.h
+@@ -1112,6 +1112,8 @@ struct ath12k_base {
+ 	/* continuous recovery fail count */
+ 	atomic_t fail_cont_count;
+ 	unsigned long reset_fail_timeout;
++	/* when the last reset was queued, in jiffies */
++	unsigned long reset_queued;
+ 
+ 	unsigned long crash_in_flight_at;
+ 
+@@ -1337,6 +1339,7 @@ int ath12k_core_check_smbios(struct ath12k_base *ab);
+ void ath12k_core_halt(struct ath12k *ar);
+ void ath12k_core_firmware_crashed(struct ath12k_base *ab);
+ void ath12k_core_queue_reset(struct ath12k_base *ab);
++bool ath12k_core_reset_pending(struct ath12k_base *ab);
+ int ath12k_core_resume_early(struct ath12k_base *ab);
+ int ath12k_core_resume(struct ath12k_base *ab);
+ int ath12k_core_suspend(struct ath12k_base *ab);
+diff --git a/drivers/net/wireless/ath/ath12k/wow.c b/drivers/net/wireless/ath/ath12k/wow.c
+index a24ffc8..f641b28 100644
+--- a/drivers/net/wireless/ath/ath12k/wow.c
++++ b/drivers/net/wireless/ath/ath12k/wow.c
+@@ -903,6 +903,13 @@ int ath12k_wow_op_suspend(struct ieee80211_hw *hw,
+ 
+ 	lockdep_assert_wiphy(hw->wiphy);
+ 
++	if (ath12k_core_reset_pending(ar->ab))
++		return -EBUSY;
++
++	/* The reset failed, there is no firmware to put into WoW */
++	if (test_bit(ATH12K_FLAG_RECOVERY, &ar->ab->dev_flags))
++		return 1;
++
+ 	/* no link to wake on: let cfg80211 suspend without WoW */
+ 	if (!wowlan->nd_config && !ath12k_wow_vdev_is_up(ar))
+ 		return 1;

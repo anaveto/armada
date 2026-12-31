@@ -1,0 +1,2 @@
+# Off from the driver's start on; the system-sleep hook 60-wifi-power-save allows it for the sleep.
+ACTION!="remove", SUBSYSTEM=="pci", DRIVER=="ath12k_wifi7_pci", TEST=="power_save_allowed", ATTR{power_save_allowed}="0"

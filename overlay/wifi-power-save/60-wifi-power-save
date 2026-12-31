@@ -1,0 +1,14 @@
+#!/bin/bash
+# Power save of a connected WCN7850 (kernel patch 0591) in sleep only: without it the receiver stays on for the
+# whole sleep, awake it slows downloads (mainline 9222582ec524).
+case "${1:-}" in
+    pre) allowed=1 ;;
+    post) allowed=0 ;;
+    *) exit 0 ;;
+esac
+
+for file in "${ARMADA_SYSFS_ROOT:-/sys}"/bus/pci/drivers/ath12k_wifi7_pci/*/power_save_allowed; do
+    [[ -e "$file" ]] || continue
+    printf '%s\n' "$allowed" >"$file" || printf 'wifi-power-save: %s not written\n' "$file" >&2
+done
+exit 0
