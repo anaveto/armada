@@ -6,21 +6,25 @@ the device after 90 s, so the log can be read from memory over SSH.
 ---
 --- a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
 +++ b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
-@@ -1179,8 +1179,13 @@
+@@ -1178,9 +1178,17 @@
+ 	/* true, if PCS block has no separate SW_RESET register */
  	bool no_pcs_sw_reset;
  };
- 
++
 +/* TEST ONLY: 0 = leave vdda-qref to its other users, as without the mend */
 +static int qref = 1;
 +module_param(qref, int, 0644);
-+
++/* TEST ONLY: stated load of vdda-pll in uA, 0 = the driver's own; 30000 and more puts the rail in high-power mode */
++static int pll_ua;
++module_param(pll_ua, int, 0644);
+ 
  struct qmp_ufs {
  	struct device *dev;
 +	int num_on;
  
  	const struct qmp_phy_cfg *cfg;
  
-@@ -1928,9 +1933,17 @@
+@@ -1928,9 +1936,21 @@
  	struct qmp_ufs *qmp = phy_get_drvdata(phy);
  	const struct qmp_phy_cfg *cfg = qmp->cfg;
  	void __iomem *pcs = qmp->pcs;
@@ -35,12 +39,16 @@ the device after 90 s, so the log can be read from memory over SSH.
 +			 regulator_get_mode(qmp->vregs[i].consumer),
 +			 regulator_get_voltage(qmp->vregs[i].consumer), qref);
 +
++	if (cfg->num_vregs == 3)
++		regulator_set_load(qmp->vregs[1].consumer,
++				   pll_ua > 0 ? pll_ua : cfg->vreg_list[1].init_load_uA);
++
 +	qmp->num_on = cfg->num_vregs - (cfg->num_vregs == 3 && !qref);
 +	ret = regulator_bulk_enable(qmp->num_on, qmp->vregs);
  	if (ret) {
  		dev_err(qmp->dev, "failed to enable regulators, err=%d\n", ret);
  		return ret;
-@@ -1944,7 +1957,7 @@
+@@ -1944,7 +1964,7 @@
  	return 0;
  
  err_disable_regulators:
@@ -49,7 +57,7 @@ the device after 90 s, so the log can be read from memory over SSH.
  	return ret;
  }
  
-@@ -1977,6 +1990,14 @@
+@@ -1977,6 +1997,17 @@
  	status = pcs + cfg->regs[QPHY_PCS_READY_STATUS];
  	ret = readl_poll_timeout(status, val, (val & PCS_READY), 200,
  				 PHY_INIT_COMPLETE_TIMEOUT);
@@ -58,13 +66,16 @@ the device after 90 s, so the log can be read from memory over SSH.
 +			 qmp->vregs[i].supply,
 +			 regulator_is_enabled(qmp->vregs[i].consumer),
 +			 regulator_get_mode(qmp->vregs[i].consumer));
++	for (int i = 0; i < qmp->num_clks; i++)
++		dev_info(qmp->dev, "TEST clock %s enabled=%d rate=%lu\n", qmp->clks[i].id,
++			 __clk_is_enabled(qmp->clks[i].clk), clk_get_rate(qmp->clks[i].clk));
 +	dev_info(qmp->dev, "TEST ret=%d ready=%#x c_ready=%#x cmn=%#x\n", ret,
 +		 readl(status), readl(qmp->serdes + QSERDES_V6_COM_C_READY_STATUS),
 +		 readl(qmp->serdes + QSERDES_V6_COM_CMN_STATUS));
  	if (ret) {
  		dev_err(qmp->dev, "phy initialization timed-out\n");
  		return ret;
-@@ -1996,7 +2017,7 @@
+@@ -1996,7 +2027,7 @@
  
  	clk_bulk_disable_unprepare(qmp->num_clks, qmp->clks);
  
@@ -75,19 +86,20 @@ the device after 90 s, so the log can be read from memory over SSH.
  }
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
-@@ -10599,6 +10599,12 @@
- 	return ret;
- }
+@@ -10597,7 +10597,13 @@
+ 		hba->curr_dev_pwr_mode, hba->uic_link_state);
  
+ 	return ret;
++}
++
 +static void ufs_test_restart_fn(struct work_struct *work)
 +{
 +	panic("TEST: storage lost at the wake\n");
-+}
+ }
 +static DECLARE_DELAYED_WORK(ufs_test_restart, ufs_test_restart_fn);
-+
+ 
  static int ufshcd_wl_resume(struct device *dev)
  {
- 	struct scsi_device *sdev = to_scsi_device(dev);
 @@ -10612,8 +10618,11 @@
  		goto out;
  

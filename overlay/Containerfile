@@ -37,7 +37,7 @@ RUN f=/usr/share/steamos-manager/devices/sm8550.toml && \
 # TEST ONLY (branch nova-storage-wake-test): the session sets the wake alarm and the QREF switch and reads the
 # kernel log without root, and a kernel panic restarts the device.
 RUN printf '%s\n' 'kernel.panic = 5' 'kernel.dmesg_restrict = 0' > /usr/lib/sysctl.d/99-storage-wake-test.conf && \
-    printf '%s\n' 'z /sys/module/phy_qcom_qmp_ufs/parameters/qref 0666 - - -' > /usr/lib/tmpfiles.d/storage-wake-test.conf && \
+    printf '%s\n' 'z /sys/module/phy_qcom_qmp_ufs/parameters/qref 0666 - - -' 'z /sys/module/phy_qcom_qmp_ufs/parameters/pll_ua 0666 - - -' > /usr/lib/tmpfiles.d/storage-wake-test.conf && \
     printf '%s\n' 'SUBSYSTEM=="rtc", KERNEL=="rtc0", RUN+="/usr/bin/chmod 0666 /sys/class/rtc/rtc0/wakealarm"' > /usr/lib/udev/rules.d/99-storage-wake-test.rules
 
 RUN bootc container lint
