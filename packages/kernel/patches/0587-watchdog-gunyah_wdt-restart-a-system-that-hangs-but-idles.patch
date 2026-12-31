@@ -1,0 +1,108 @@
+Subject: [PATCH] watchdog: gunyah_wdt: restart a system that hangs but idles
+
+Gunyah freezes a VM's watchdog when its last CPU enters the system-level
+idle state, and gives it the full timeout again on the next wakeup
+(watchdog_handle_vpm_system_suspend() in quic/gunyah-hypervisor). A system
+that hangs but idles is then never reset: a restart held in a driver's
+shutdown callback, with a 5 minute timeout, was still hung after 15 minutes
+on the Retroid Pocket Nova.
+
+Restart such a system from a timer, as softdog does. Gunyah's watchdog still
+covers a CPU that is stuck with interrupts off.
+---
+--- a/drivers/watchdog/gunyah_wdt.c
++++ b/drivers/watchdog/gunyah_wdt.c
+@@ -6,9 +6,11 @@
+ #include <linux/arm-smccc.h>
+ #include <linux/delay.h>
+ #include <linux/errno.h>
++#include <linux/hrtimer.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
++#include <linux/reboot.h>
+ #include <linux/watchdog.h>
+ 
+ #define GUNYAH_WDT_SMCCC_CALL_VAL(func_id) \
+@@ -62,9 +64,36 @@
+ 	return gunyah_error_remap(res.a0);
+ }
+ 
++/*
++ * Gunyah freezes the watchdog while all CPUs are in their deepest idle state,
++ * and gives it the full timeout again when one wakes up. A system that hangs
++ * but idles is never reset by it. As in softdog, a timer restarts such a system.
++ */
++static struct hrtimer gunyah_wdt_timer;
++
++static enum hrtimer_restart gunyah_wdt_expired(struct hrtimer *timer)
++{
++	pr_crit("gunyah_wdt: not pinged in time, restarting\n");
++	emergency_restart();
++
++	return HRTIMER_NORESTART;
++}
++
++static unsigned int gunyah_wdt_hw_timeout_ms(struct watchdog_device *wdd)
++{
++	return min(wdd->timeout * 1000, wdd->max_hw_heartbeat_ms);
++}
++
++static void gunyah_wdt_start_timer(struct watchdog_device *wdd)
++{
++	hrtimer_start(&gunyah_wdt_timer,
++		      ms_to_ktime(gunyah_wdt_hw_timeout_ms(wdd)),
++		      HRTIMER_MODE_REL);
++}
++
+ static int gunyah_wdt_enable(struct watchdog_device *wdd)
+ {
+-	unsigned int timeout_ms = min(wdd->timeout * 1000, wdd->max_hw_heartbeat_ms);
++	unsigned int timeout_ms = gunyah_wdt_hw_timeout_ms(wdd);
+ 	struct device *dev = wdd->parent;
+ 	int ret;
+ 
+@@ -76,10 +105,14 @@
+ 	}
+ 
+ 	ret = gunyah_wdt_call(GUNYAH_WDT_CONTROL, WDT_CTRL_ENABLE, 0);
+-	if (ret)
++	if (ret) {
+ 		dev_err(dev, "%s: Failed to start gunyah wdt %d\n", __func__, ret);
++		return ret;
++	}
+ 
+-	return ret;
++	gunyah_wdt_start_timer(wdd);
++
++	return 0;
+ }
+ 
+ static int gunyah_wdt_start(struct watchdog_device *wdd)
+@@ -98,11 +131,17 @@
+ 
+ static int gunyah_wdt_stop(struct watchdog_device *wdd)
+ {
++	hrtimer_cancel(&gunyah_wdt_timer);
++
+ 	return gunyah_wdt_call(GUNYAH_WDT_CONTROL, WDT_CTRL_DISABLE, 0);
+ }
+ 
+ static int gunyah_wdt_ping(struct watchdog_device *wdd)
+ {
++	/* The core also pings during suspend, where the watchdog is stopped. */
++	if (hrtimer_active(&gunyah_wdt_timer))
++		gunyah_wdt_start_timer(wdd);
++
+ 	return gunyah_wdt_call(GUNYAH_WDT_PING, 0, 0);
+ }
+ 
+@@ -203,6 +242,8 @@
+ 	wdd->min_timeout = 1; /* seconds */
+ 	wdd->timeout = 32; /* seconds */
+ 
++	hrtimer_setup(&gunyah_wdt_timer, gunyah_wdt_expired, CLOCK_MONOTONIC,
++		      HRTIMER_MODE_REL);
+ 	gunyah_wdt_stop(wdd);
+ 	platform_set_drvdata(pdev, wdd);
+ 	watchdog_set_restart_priority(wdd, 0);
