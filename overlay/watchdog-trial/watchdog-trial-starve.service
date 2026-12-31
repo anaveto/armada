@@ -3,5 +3,5 @@ Description=TEST: watchdog trial, starve
 
 [Service]
 Type=oneshot
-ExecStartPre=/usr/bin/rm -f /run/user/1000/watchdog-trial-starve
+ExecStartPre=/usr/bin/rm -f /run/watchdog-trial/starve
 ExecStart=/usr/libexec/watchdog-trial starve
