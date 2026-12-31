@@ -1,0 +1,85 @@
+Subject: [PATCH] wifi: ath12k: let a connected station doze in WoW
+
+mac80211 reports the power save state with BSS_CHANGED_PS, one of the
+BSS_CHANGED_VIF_CFG_FLAGS. ath12k looks for it in the link info callback only,
+so WMI_STA_PS_MODE_ENABLED is never sent and the receiver of a WCN7850 stays on
+in every sleep with WoWLAN armed.
+
+Mainline had the fix, 4b66d18918f8, and reverted it in 9222582ec524 because the
+throughput of the WCN7850 dropped. Throughput does not matter in a sleep: switch
+power save on right before WoW is entered and off at the resume.
+---
+--- a/drivers/net/wireless/ath/ath12k/wow.c
++++ b/drivers/net/wireless/ath/ath12k/wow.c
+@@ -34,6 +34,45 @@
+ 	return (ahvif->vdev_subtype == WMI_VDEV_SUBTYPE_P2P_DEVICE ||
+ 		ahvif->vdev_subtype == WMI_VDEV_SUBTYPE_P2P_CLIENT ||
+ 		ahvif->vdev_subtype == WMI_VDEV_SUBTYPE_P2P_GO);
++}
++
++/* The firmware's station power save is off while awake, see 9222582ec524
++ * ("Revert "wifi: ath12k: Fix missing station power save configuration"").
++ * Without it the receiver stays on for the whole sleep.
++ */
++static void ath12k_wow_set_ps(struct ath12k *ar, bool enable)
++{
++	struct ieee80211_conf *conf = &ath12k_ar_to_hw(ar)->conf;
++	struct ath12k_link_vif *arvif;
++	int ret;
++
++	lockdep_assert_wiphy(ath12k_ar_to_hw(ar)->wiphy);
++
++	if (!ar->ab->hw_params->supports_sta_ps)
++		return;
++
++	list_for_each_entry(arvif, &ar->arvifs, list) {
++		if (arvif->ahvif->vdev_type != WMI_VDEV_TYPE_STA ||
++		    ath12k_wow_is_p2p_vdev(arvif->ahvif) ||
++		    !arvif->is_up || !arvif->ahvif->vif->cfg.ps)
++			continue;
++
++		if (enable) {
++			ret = ath12k_wmi_set_sta_ps_param(ar, arvif->vdev_id,
++							  WMI_STA_PS_PARAM_INACTIVITY_TIME,
++							  conf->dynamic_ps_timeout ?: 100);
++			if (ret)
++				ath12k_warn(ar->ab, "failed to set inactivity time for vdev %d: %d\n",
++					    arvif->vdev_id, ret);
++		}
++
++		ret = ath12k_wmi_pdev_set_ps_mode(ar, arvif->vdev_id,
++						  enable ? WMI_STA_PS_MODE_ENABLED :
++							   WMI_STA_PS_MODE_DISABLED);
++		if (ret)
++			ath12k_warn(ar->ab, "failed to set power save %d for vdev %d: %d\n",
++				    enable, arvif->vdev_id, ret);
++	}
+ }
+ 
+ int ath12k_wow_enable(struct ath12k *ar)
+@@ -925,6 +964,8 @@
+ 		goto cleanup;
+ 	}
+ 
++	ath12k_wow_set_ps(ar, true);
++
+ 	ret = ath12k_wow_enable(ar);
+ 	if (ret) {
+ 		ath12k_warn(ar->ab, "failed to start wow: %d\n", ret);
+@@ -946,6 +987,7 @@
+ 	ath12k_wow_wakeup(ar);
+ 
+ cleanup:
++	ath12k_wow_set_ps(ar, false);
+ 	ath12k_wow_cleanup(ar);
+ 
+ exit:
+@@ -987,6 +1029,8 @@
+ 		goto exit;
+ 	}
+ 
++	ath12k_wow_set_ps(ar, false);
++
+ 	ret = ath12k_wow_nlo_cleanup(ar);
+ 	if (ret) {
+ 		ath12k_warn(ar->ab, "failed to cleanup nlo: %d\n", ret);

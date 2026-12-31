@@ -466,6 +466,10 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/0573-wifi-ath12k-do-not-enter-WoW-without-a-link.patch`
   source: armada
   upstream: local
+- `patches/0583-wifi-ath12k-let-a-connected-station-doze-in-WoW.patch`
+  source: anaveto/armada
+  upstream: local
+  notes: Mainline never sends the station power save to the WCN7850 (fixed in 4b66d18918f8, reverted in 9222582ec524 for its throughput). On in sleep only.
 - `patches/0574-PCI-dwc-poll-for-link-up-in-10-ms-steps-above-5-GTs.patch`
   source: armada
   upstream: local

@@ -163,6 +163,7 @@ v3_20261002_anandu_e_misc_fastrpc_fix_context_leak_and_hang_on_signal_interrupte
 0571-PCI-Add-support-for-PCIe-WAKE-interrupt.patch
 0572-wifi-ath12k-clear-a-stale-MHI-suspend-bit-before-power-off.patch
 0573-wifi-ath12k-do-not-enter-WoW-without-a-link.patch
+0583-wifi-ath12k-let-a-connected-station-doze-in-WoW.patch
 0574-PCI-dwc-poll-for-link-up-in-10-ms-steps-above-5-GTs.patch
 0575-PCI-qcom-wait-10-ms-before-PERST-release-for-an-endpoint-kept-powered.patch
 
