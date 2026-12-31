@@ -40,4 +40,8 @@ RUN printf '%s\n' 'kernel.panic = 5' 'kernel.dmesg_restrict = 0' > /usr/lib/sysc
     printf '%s\n' 'z /sys/module/phy_qcom_qmp_ufs/parameters/qref 0666 - - -' 'z /sys/module/phy_qcom_qmp_ufs/parameters/pll_ua 0666 - - -' > /usr/lib/tmpfiles.d/storage-wake-test.conf && \
     printf '%s\n' 'SUBSYSTEM=="rtc", KERNEL=="rtc0", RUN+="/usr/bin/chmod 0666 /sys/class/rtc/rtc0/wakealarm"' > /usr/lib/udev/rules.d/99-storage-wake-test.rules
 
+# TEST ONLY (branch nova-sleep-drain-test): the session sets the switches of patch 0578 without root.
+RUN printf '%s\n' 'z /sys/module/qcom_aoss/parameters/wlan_pdc 0666 - - -' 'z /sys/module/qcom_rpmh_regulator/parameters/wlan_rails 0666 - - -' 'z /sys/module/qcom_battmgr/parameters/usb_icl_ua 0666 - - -' > /usr/lib/tmpfiles.d/sleep-drain-test.conf && \
+    printf '%s\n' 'SUBSYSTEM=="module", KERNEL=="qcom_battmgr", RUN+="/usr/bin/chmod 0666 /sys/module/qcom_battmgr/parameters/usb_icl_ua"' 'SUBSYSTEM=="module", KERNEL=="qcom_aoss", RUN+="/usr/bin/chmod 0666 /sys/module/qcom_aoss/parameters/wlan_pdc"' > /usr/lib/udev/rules.d/99-sleep-drain-test.rules
+
 RUN bootc container lint

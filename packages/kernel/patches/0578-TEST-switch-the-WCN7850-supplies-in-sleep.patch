@@ -1,0 +1,196 @@
+Subject: [PATCH] TEST ONLY: switch the WCN7850's supplies in sleep and the USB input limit
+
+Not for a device in use. Finds what a connected Wi-Fi chip costs in s2idle.
+
+ * qcom_aoss.wlan_pdc=1 sends Qualcomm's supply table for the chip to the AOP,
+   so that the chip lowers its own supplies when it dozes.
+ * qcom_rpmh_regulator.wlan_rails=0..3 sets the chip's converters in sleep.
+ * qcom_battmgr.usb_icl_ua=0 lets the device run from the battery with the
+   charger plugged in.
+
+At their defaults the driver behaves as without the patch.
+---
+--- a/drivers/power/supply/qcom_battmgr.c	2026-12-31 12:11:00
++++ b/drivers/power/supply/qcom_battmgr.c	2026-12-31 12:11:00
+@@ -2253,6 +2253,43 @@
+ 	return ops;
+ }
+ 
++/*
++ * TEST ONLY: USB input current limit in uA. 0 asks the firmware to draw nothing
++ * from the charger, so that a sleep on the charger can be read from the charge.
++ */
++static struct qcom_battmgr *usb_icl_battmgr;
++static int usb_icl_ua = -1;
++
++static int usb_icl_set(const char *val, const struct kernel_param *kp)
++{
++	struct qcom_battmgr *battmgr = usb_icl_battmgr;
++	int ua, ret;
++
++	ret = kstrtoint(val, 0, &ua);
++	if (ret)
++		return ret;
++	if (ua < 0 || ua > 3000000)
++		return -EINVAL;
++	if (!battmgr || !READ_ONCE(battmgr->service_up))
++		return -EAGAIN;
++
++	mutex_lock(&battmgr->lock);
++	ret = qcom_battmgr_request_property(battmgr, BATTMGR_USB_PROPERTY_SET,
++					    USB_INPUT_CURR_LIMIT, ua);
++	mutex_unlock(&battmgr->lock);
++	dev_info(battmgr->dev, "TEST usb input limit %d uA ret=%d\n", ua, ret);
++	if (!ret)
++		usb_icl_ua = ua;
++
++	return ret;
++}
++
++static const struct kernel_param_ops usb_icl_ops = {
++	.set = usb_icl_set,
++	.get = param_get_int,
++};
++module_param_cb(usb_icl_ua, &usb_icl_ops, &usb_icl_ua, 0644);
++
+ static int qcom_battmgr_probe(struct auxiliary_device *adev,
+ 			      const struct auxiliary_device_id *id)
+ {
+@@ -2391,6 +2428,7 @@
+ 			return ret;
+ 	}
+ 	pmic_glink_client_register(battmgr->client);
++	usb_icl_battmgr = battmgr;
+ 
+ 	return 0;
+ }
+--- a/drivers/regulator/qcom-rpmh-regulator.c	2026-12-31 12:11:00
++++ b/drivers/regulator/qcom-rpmh-regulator.c	2026-12-31 12:11:00
+@@ -391,10 +391,40 @@
+ 	return rpmh_write(vreg->dev, RPMH_WAKE_ONLY_STATE, &cmd, 1);
+ }
+ 
++/*
++ * TEST ONLY: the WCN7850's five converters in s2idle.
++ * 0: as awake (forced PWM). 1: all five in AUTO. 2: the two that feed only the
++ * chip (S2G, S5G) in LPM, the others in AUTO. 3: as 2, and the kernel's enable
++ * votes for S2G and S5G given up in sleep, which needs the AOP's supply table.
++ * S4E, S4G and S6G feed the storage too: never below AUTO, never given up.
++ */
++static int wlan_rails;
++module_param(wlan_rails, int, 0644);
++
++static bool wlan_rail(struct regulator_dev *rdev, bool chip_only)
++{
++	const char *n = rdev_get_name(rdev);
++
++	if (!strcmp(n, "vreg_s2g_0p8") || !strcmp(n, "vreg_s5g_0p8"))
++		return true;
++
++	return !chip_only && (!strcmp(n, "vreg_s4e_0p95") ||
++			      !strcmp(n, "vreg_s4g_1p3") ||
++			      !strcmp(n, "vreg_s6g_1p8"));
++}
++
+ static int rpmh_regulator_set_suspend_enable(struct regulator_dev *rdev)
+ {
+ 	struct rpmh_vreg *vreg = rdev_get_drvdata(rdev);
+ 
++	if (wlan_rail(rdev, true)) {
++		dev_info(vreg->dev, "TEST %s in sleep: vote %s\n", rdev_get_name(rdev),
++			 wlan_rails == 3 ? "given up" : "kept");
++		if (wlan_rails == 3)
++			return rpmh_regulator_send_sleep_wake_request(vreg,
++					RPMH_REGULATOR_REG_ENABLE, 0, vreg->enabled == 1);
++	}
++
+ 	return rpmh_regulator_send_sleep_wake_request(vreg,
+ 			RPMH_REGULATOR_REG_ENABLE, 1, vreg->enabled == 1);
+ }
+@@ -437,6 +467,19 @@
+ 
+ 	if (mode > REGULATOR_MODE_STANDBY)
+ 		return -EINVAL;
++
++	if (wlan_rail(rdev, false)) {
++		if (wlan_rails <= 0)
++			mode = vreg->mode;
++		else if (wlan_rails >= 2 && wlan_rail(rdev, true))
++			mode = REGULATOR_MODE_IDLE;
++		else
++			mode = REGULATOR_MODE_NORMAL;
++		dev_info(vreg->dev, "TEST %s in sleep: mode %u, awake %u\n",
++			 rdev_get_name(rdev), mode, vreg->mode);
++		if (mode == REGULATOR_MODE_INVALID)
++			return 0;
++	}
+ 
+ 	sleep_mode = vreg->hw_data->pmic_mode_map[mode];
+ 	if (sleep_mode < 0)
+--- a/drivers/soc/qcom/qcom_aoss.c
++++ b/drivers/soc/qcom/qcom_aoss.c
+@@ -573,6 +573,56 @@
+ 	}
+ }
+ 
++/*
++ * TEST ONLY: writing 1 sends Qualcomm's supply table for the WCN7850 on this
++ * platform (kalama-cnss.dtsi, chip_cfg@1) to the AOP. It holds until a reboot.
++ */
++static const char * const wlan_pdc_table[] = {
++	"{class: wlan_pdc, ss: rf, res: s4e.v, upval: 916}",
++	"{class: wlan_pdc, ss: rf, res: s4e.v, dwnval: 612}",
++	"{class: wlan_pdc, ss: rf, res: s4g.v, upval: 1316}",
++	"{class: wlan_pdc, ss: rf, res: s4g.v, dwnval: 944}",
++	"{class: wlan_pdc, ss: rf, res: s6g.v, upval: 1864}",
++	"{class: wlan_pdc, ss: rf, res: s6g.v, dwnval: 1820}",
++	"{class: wlan_pdc, ss: rf, res: s2g.m, enable: 0}",
++	"{class: wlan_pdc, ss: rf, res: s2g.v, enable: 0}",
++	"{class: wlan_pdc, ss: bb, res: pdc, enable: 1}",
++	"{class: wlan_pdc, ss: bb, res: s2g.v, upval: 976}",
++	"{class: wlan_pdc, ss: bb, res: s2g.v, dwnval: 800}",
++	"{class: wlan_pdc, ss: bb, res: s5g.v, upval: 940}",
++	"{class: wlan_pdc, ss: bb, res: s5g.v, dwnval: 420}",
++};
++
++static struct qmp *wlan_pdc_qmp;
++static int wlan_pdc;
++
++static int wlan_pdc_set(const char *val, const struct kernel_param *kp)
++{
++	int i, on, ret;
++
++	ret = kstrtoint(val, 0, &on);
++	if (ret)
++		return ret;
++	if (on != 1 || !wlan_pdc_qmp)
++		return -EINVAL;
++
++	for (i = 0; i < ARRAY_SIZE(wlan_pdc_table); i++) {
++		ret = qmp_send(wlan_pdc_qmp, "%s", wlan_pdc_table[i]);
++		dev_info(wlan_pdc_qmp->dev, "TEST %s ret=%d\n", wlan_pdc_table[i], ret);
++		if (ret)
++			return ret;
++	}
++	wlan_pdc = 1;
++
++	return 0;
++}
++
++static const struct kernel_param_ops wlan_pdc_ops = {
++	.set = wlan_pdc_set,
++	.get = param_get_int,
++};
++module_param_cb(wlan_pdc, &wlan_pdc_ops, &wlan_pdc, 0644);
++
+ static int qmp_probe(struct platform_device *pdev)
+ {
+ 	struct qmp *qmp;
+@@ -620,6 +670,7 @@
+ 		dev_err(&pdev->dev, "failed to register aoss cooling devices\n");
+ 
+ 	platform_set_drvdata(pdev, qmp);
++	wlan_pdc_qmp = qmp;
+ 
+ 	qmp_debugfs_create(qmp);
+ 
