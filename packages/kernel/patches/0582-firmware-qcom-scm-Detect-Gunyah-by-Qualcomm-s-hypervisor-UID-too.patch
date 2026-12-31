@@ -1,0 +1,49 @@
+From 13d0dc9cd5f7836e7a3c4f9a34fcf3e03c5823c3 Mon Sep 17 00:00:00 2001
+From: Stanislav Aleksandrov <lightofmysoul@gmail.com>
+Date: Mon, 9 Nov 2026 00:30:23 +0000
+Subject: [PATCH] firmware: qcom: scm: Detect Gunyah by Qualcomm's hypervisor
+ UID too
+
+qcom_scm registers the Gunyah watchdog only when the hypervisor reports
+the Gunyah UID. On the Samsung Galaxy XR (Qualcomm Halliday), Gunyah
+reports Qualcomm's hypervisor UID instead, so gunyah_wdt never probes
+there, and no other watchdog is available.
+
+Accept Qualcomm's hypervisor UID too. gunyah_wdt still checks for the
+watchdog: where the hypervisor reports this UID without it, the probe
+returns -ENODEV.
+
+Signed-off-by: Stanislav Aleksandrov <lightofmysoul@gmail.com>
+Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Reviewed-by: Abel Vesa <abel.vesa@oss.qualcomm.com>
+Link: https://patch.msgid.link/20261109-qcom-scm-gunyah-uid-v1-1-2776343f9a3b@gmail.com
+Signed-off-by: Bjorn Andersson <andersson@kernel.org>
+---
+ drivers/firmware/qcom/qcom_scm.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/firmware/qcom/qcom_scm.c b/drivers/firmware/qcom/qcom_scm.c
+index 592c4bb050eb7a..b653d54bf222ba 100644
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -2396,6 +2396,10 @@ static void qcom_scm_gunyah_wdt_init(struct qcom_scm *scm)
+ 	static const uuid_t gunyah_uuid = UUID_INIT(0xc1d58fcd, 0xa453, 0x5fdb,
+ 						    0x92, 0x65, 0xce, 0x36,
+ 						    0x67, 0x3d, 0x5f, 0x14);
++	/* Some Qualcomm Gunyah builds report Qualcomm's hypervisor UID */
++	static const uuid_t qc_hyp_uuid = UUID_INIT(0xbd54bd19, 0x1b57, 0x370b,
++						    0x9b, 0x60, 0x6f, 0x94,
++						    0xe6, 0x9d, 0x53, 0x54);
+ 	static const char * const of_wdt_compatible[] = {
+ 		"qcom,kpss-wdt",
+ 		"arm,sbsa-gwdt",
+@@ -2403,7 +2407,8 @@ static void qcom_scm_gunyah_wdt_init(struct qcom_scm *scm)
+ 
+ 	/* Bail out if we are not running under Gunyah */
+ 	if (!IS_ENABLED(CONFIG_HAVE_ARM_SMCCC_DISCOVERY) ||
+-	    !arm_smccc_hypervisor_has_uuid(&gunyah_uuid))
++	    (!arm_smccc_hypervisor_has_uuid(&gunyah_uuid) &&
++	     !arm_smccc_hypervisor_has_uuid(&qc_hyp_uuid)))
+ 		return;
+ 
+ 	/*
