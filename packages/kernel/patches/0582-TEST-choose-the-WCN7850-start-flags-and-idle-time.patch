@@ -8,8 +8,36 @@ Not for a device in use. Finds why a connected chip draws 90 to 100 mA in s2idle
    qcom,sleep-clk-support).
  * ath12k.wow_idle_ms: ms without a frame until the chip dozes in WoW.
 
-At their defaults the driver behaves as without the patch.
+ * power_save_allowed (patch 0591) starts at 0: power save reaches the chip only
+   once the test writes 1.
+
+At their defaults the driver behaves as without the patch and 0591, but for the beacon wake policy.
 ---
+diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
+index 917296c..8ddb2f5 100644
+--- a/drivers/net/wireless/ath/ath12k/core.c
++++ b/drivers/net/wireless/ath/ath12k/core.c
+@@ -2410,6 +2410,7 @@ struct ath12k_base *ath12k_core_alloc(struct device *dev, size_t priv_size,
+ 		return NULL;
+ 
+ 	init_completion(&ab->driver_recovery);
++	ab->power_save_blocked = true;	/* TEST: as before 0591 until switched */
+ 
+ 	ab->workqueue = create_singlethread_workqueue("ath12k_wq");
+ 	if (!ab->workqueue)
+diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
+index e93e218..e6e4f24 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -4578,6 +4578,8 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
+ 		   arvif->vdev_id, psmode ? "enable" : "disable");
+ 
+ 	ret = ath12k_wmi_pdev_set_ps_mode(ar, arvif->vdev_id, psmode);
++	dev_info(ar->ab->dev, "TEST vdev %u power save %d ret=%d\n",
++		 arvif->vdev_id, psmode, ret);
+ 	if (ret)
+ 		ath12k_warn(ar->ab, "failed to set sta power save mode %d for vdev %d: %d\n",
+ 			    psmode, arvif->vdev_id, ret);
 diff --git a/drivers/net/wireless/ath/ath12k/qmi.c b/drivers/net/wireless/ath/ath12k/qmi.c
 index bdae9dd..31af9fe 100644
 --- a/drivers/net/wireless/ath/ath12k/qmi.c

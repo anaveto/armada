@@ -1343,6 +1343,10 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   source: https://github.com/denialwm/linux-perpetua/commit/d32e80ceb7cc
   upstream: unknown
   notes: Fitted to 7.2.6, where only the WoW callbacks of mac80211 are used.
+- `patches/0591-wifi-ath12k-station-power-save-reaches-the-firmware.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/7c98a10e6bb7
+  upstream: unknown
+  notes: Fitted to 7.2.6, which has no DTIM policy yet; its enum comes from af50baccaa5f. Power save stays off until `power_save_allowed` is written on this test branch (`0582-TEST`).
 - `patches/0515a-input-rsinput-accept-large-uart-batches.patch`
   source: armada
   upstream: local
