@@ -1,0 +1,120 @@
+Subject: [PATCH] TEST ONLY: choose the WCN7850's start flags and its idle time in WoW
+
+Not for a device in use. Finds why a connected chip draws 90 to 100 mA in s2idle.
+
+ * ath12k.start_flags: which nm_modem bits the chip gets at its start. ath12k
+   always claims a non-Qualcomm host and the chip's internal sleep clock;
+   Qualcomm's cnss2 sends neither on SM8550 (kalama-cnss.dtsi has no
+   qcom,sleep-clk-support).
+ * ath12k.wow_idle_ms: ms without a frame until the chip dozes in WoW.
+
+At their defaults the driver behaves as without the patch.
+---
+--- a/drivers/net/wireless/ath/ath12k/qmi.c
++++ b/drivers/net/wireless/ath/ath12k/qmi.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include <linux/elf.h>
++#include <linux/moduleparam.h>
+ 
+ #include "qmi.h"
+ #include "core.h"
+@@ -21,6 +22,15 @@
+ #define PLATFORM_CAP_PCIE_GLOBAL_RESET	0x08
+ #define ATH12K_QMI_MAX_CHUNK_SIZE	2097152
+ 
++/*
++ * TEST ONLY: the nm_modem bits told to a chip with internal_sleep_clock at its
++ * start. -1: all three, as the driver does. 12: without the internal sleep
++ * clock. 0: none, as Qualcomm's own driver does on SM8550. Read at each power-up
++ * of the chip, also at a resume from a sleep without a link.
++ */
++static int start_flags = -1;
++module_param(start_flags, int, 0644);
++
+ static const struct qmi_elem_info wlfw_host_mlo_chip_info_s_v01_ei[] = {
+ 	{
+ 		.data_type      = QMI_UNSIGNED_1_BYTE,
+@@ -2482,6 +2492,13 @@
+ 		 */
+ 		req.nm_modem |= SLEEP_CLOCK_SELECT_INTERNAL_BIT;
+ 		req.nm_modem |= PLATFORM_CAP_PCIE_GLOBAL_RESET;
++
++		if (start_flags >= 0) {
++			req.nm_modem &= start_flags;
++			req.nm_modem_valid = !!req.nm_modem;
++		}
++		dev_info(ab->dev, "TEST start flags 0x%x sent %d\n",
++			 req.nm_modem, req.nm_modem_valid);
+ 	}
+ 
+ 	ret = ath12k_host_cap_parse_mlo(ab, &req);
+--- a/drivers/net/wireless/ath/ath12k/wow.c
++++ b/drivers/net/wireless/ath/ath12k/wow.c
+@@ -6,6 +6,7 @@
+ 
+ #include <linux/delay.h>
+ #include <linux/inetdevice.h>
++#include <linux/moduleparam.h>
+ #include <net/addrconf.h>
+ #include <net/if_inet6.h>
+ #include <net/ipv6.h>
+@@ -28,6 +29,39 @@
+ 	.pattern_max_len = WOW_MAX_PATTERN_SIZE,
+ 	.max_pkt_offset = WOW_MAX_PKT_OFFSET,
+ };
++
++/*
++ * TEST ONLY: ms without a frame after which the chip dozes in WoW. 0: the
++ * driver's value (100) stays. Above 0 the station's power save is also switched
++ * on again before the sleep.
++ */
++static int wow_idle_ms;
++module_param(wow_idle_ms, int, 0644);
++
++static void ath12k_wow_test_ps(struct ath12k *ar, bool sleep)
++{
++	struct ath12k_link_vif *arvif;
++	int ms = READ_ONCE(wow_idle_ms), ret, ret2 = 0;
++
++	if (ms <= 0)
++		return;
++
++	list_for_each_entry(arvif, &ar->arvifs, list) {
++		if (arvif->ahvif->vdev_type != WMI_VDEV_TYPE_STA ||
++		    arvif->ahvif->vdev_subtype != WMI_VDEV_SUBTYPE_NONE ||
++		    !arvif->is_up)
++			continue;
++
++		ret = ath12k_wmi_set_sta_ps_param(ar, arvif->vdev_id,
++						  WMI_STA_PS_PARAM_INACTIVITY_TIME,
++						  sleep ? ms : 100);
++		if (sleep)
++			ret2 = ath12k_wmi_pdev_set_ps_mode(ar, arvif->vdev_id,
++							   WMI_STA_PS_MODE_ENABLED);
++		dev_info(ar->ab->dev, "TEST vdev %u ps %d idle %d ms ret=%d %d\n",
++			 arvif->vdev_id, arvif->ahvif->ps, sleep ? ms : 100, ret, ret2);
++	}
++}
+ 
+ static inline bool ath12k_wow_is_p2p_vdev(struct ath12k_vif *ahvif)
+ {
+@@ -925,6 +959,8 @@
+ 		goto cleanup;
+ 	}
+ 
++	ath12k_wow_test_ps(ar, true);
++
+ 	ret = ath12k_wow_enable(ar);
+ 	if (ret) {
+ 		ath12k_warn(ar->ab, "failed to start wow: %d\n", ret);
+@@ -1014,6 +1050,8 @@
+ 		goto exit;
+ 	}
+ 
++	ath12k_wow_test_ps(ar, false);
++
+ exit:
+ 	if (ret) {
+ 		switch (ah->state) {

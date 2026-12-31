@@ -541,6 +541,10 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   source: anaveto/armada
   upstream: local
   notes: Retroid Pocket Nova backend for `0905` using the battery charge current limit (patch `0903`), with host-owned thresholds.
+- `patches/0582-TEST-choose-the-WCN7850-start-flags-and-idle-time.patch`
+  source: armada
+  upstream: local
+  notes: Start flags as in Qualcomm's `cnss2/qmi.c` on SM8550 (no `qcom,sleep-clk-support` in `kalama-cnss.dtsi`).
 - `patches/0578-TEST-switch-the-WCN7850-supplies-in-sleep.patch`
   source: armada
   upstream: local
