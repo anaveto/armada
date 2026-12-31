@@ -381,6 +381,10 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/0536-scsi-ufs-core-dynamically-disable-timestamp-on-unsupported-devices.patch`
   source: https://git.kernel.org/pub/scm/linux/kernel/git/mkp/scsi.git/commit/?id=00eec343c7306be7f1103f5002abd77496937ff9
   upstream: https://git.kernel.org/pub/scm/linux/kernel/git/mkp/scsi.git/commit/?id=00eec343c7306be7f1103f5002abd77496937ff9
+- `patches/0576-phy-qcom-qmp-ufs-vote-for-the-QREF-supply-on-SM8550.patch`
+  source: armada
+  upstream: local
+  notes: Supply and load from Qualcomm's kalama device tree (`vdda-qref-supply = <&pm_v6e_l1>`, 30 mA).
 - `patches/0537-usb-xhci-pci-renesas-let-the-controller-power-off-in-suspend.patch`
   source: armada
   upstream: local
