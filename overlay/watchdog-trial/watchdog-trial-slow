@@ -1,0 +1,4 @@
+#!/usr/bin/bash
+# TEST ONLY. Runs as the last step of a shutdown, after all services and mounts are down.
+[ -e /run/watchdog-trial-slow ] && sleep 80
+exit 0

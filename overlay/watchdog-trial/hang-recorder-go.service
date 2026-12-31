@@ -1,0 +1,11 @@
+[Unit]
+Description=TEST: tell the hang recorder of a shutdown
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/bin/touch /run/hang-recorder.go
+
+[Install]
+WantedBy=multi-user.target

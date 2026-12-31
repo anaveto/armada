@@ -1,0 +1,10 @@
+# TEST ONLY (branch nova-watchdog-layer): a published test image plus the watchdog's trials and a recorder of what a shutdown waits for.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY overlay/watchdog-trial/*.service overlay/watchdog-trial/*.path /usr/lib/systemd/system/
+COPY --chmod=0755 overlay/watchdog-trial/hang-recorder overlay/watchdog-trial/watchdog-trial /usr/libexec/
+COPY --chmod=0755 overlay/watchdog-trial/watchdog-trial-slow /usr/lib/systemd/system-shutdown/
+RUN set -eux; systemctl enable hang-recorder.service hang-recorder-go.service watchdog-trial-starve.path watchdog-trial-slow.path; \
+    for f in hang-recorder watchdog-trial; do python3 -I -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' /usr/libexec/$f; done; \
+    systemd-analyze verify hang-recorder.service watchdog-trial-starve.path watchdog-trial-slow.path || true; \
+    bootc container lint

@@ -1,0 +1,8 @@
+[Unit]
+Description=TEST: the session asks for the watchdog trial, slow
+
+[Path]
+PathExists=/run/user/1000/watchdog-trial-slow
+
+[Install]
+WantedBy=multi-user.target

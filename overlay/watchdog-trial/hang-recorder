@@ -1,0 +1,68 @@
+#!/usr/bin/python3 -I
+"""TEST ONLY. Writes to disk what a shutdown waits for: from the first sign of one, every task that sleeps
+uninterruptibly or belongs to the kept names, with its kernel stack, and the kernel log. Stays until the end."""
+import ctypes, os, sys, time
+
+KEEP = {'systemd', 'systemd-journal', 'systemd-logind', 'dbus-broker', 'NetworkManager', 'wpa_supplicant', 'systemd-shutdow', 'systemd-udevd'}
+OUT = '/var/log/hang-recorder'
+GO = '/run/hang-recorder.go'
+
+
+def read(p):
+    try:
+        with open(p, 'rb') as f:
+            return f.read(65536).decode(errors='replace')
+    except OSError as e:
+        return '<%s>' % e.strerror
+
+
+def tasks():
+    for pid in filter(str.isdigit, os.listdir('/proc')):
+        try:
+            tids = os.listdir('/proc/%s/task' % pid)
+        except OSError:
+            continue
+        for tid in tids:
+            d = '/proc/%s/task/%s/' % (pid, tid)
+            s = read(d + 'stat')
+            if ')' not in s:
+                continue
+            name, state = s[s.index('(') + 1:s.rindex(')')], s[s.rindex(')') + 2]
+            if state in 'DR' or (name in KEEP and pid == tid):
+                yield pid, tid, name, state, read(d + 'stack')
+
+
+def main():
+    ctypes.CDLL(None).mlockall(3)
+    os.makedirs(OUT, exist_ok=True)
+    k = os.open('/dev/kmsg', os.O_RDONLY | os.O_NONBLOCK)
+    os.lseek(k, 0, os.SEEK_END)
+    while not os.path.exists(GO):
+        time.sleep(0.05)
+    f = os.open(OUT + time.strftime('/%Y%m%d-%H%M%S.txt', time.gmtime()), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    t0, last = time.monotonic(), {}
+    while time.monotonic() - t0 < 400:
+        t = time.monotonic() - t0
+        out = ['== %.2f' % t]
+        while True:
+            try:
+                h, _, m = os.read(k, 8192).decode(errors='replace').partition(';')
+                out.append('kmsg %.3f %s' % (int(h.split(',')[2]) / 1e6, m.split('\n')[0]))
+            except BlockingIOError:
+                break
+            except (OSError, ValueError):
+                continue
+        seen = {}
+        for pid, tid, name, state, stack in tasks():
+            seen[tid] = (state, stack)
+            if last.get(tid) != (state, stack):
+                out.append('%s/%s %s %s\n%s' % (pid, tid, name, state, stack.rstrip()))
+        out += ['gone %s' % x for x in last if x not in seen]
+        last = seen
+        os.write(f, ('\n'.join(out) + '\n').encode())
+        os.fsync(f)
+        time.sleep(0.1 if t < 5 else 1 if t < 60 else 5)
+
+
+if __name__ == '__main__':
+    main()

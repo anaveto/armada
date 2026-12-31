@@ -93,7 +93,7 @@ jobs:
           digest=$(skopeo inspect --override-arch arm64 --format '{{.Digest}}' "docker://${dest}:${FROM}")
           echo "On ${dest}@${digest}"
           buildah build \
-            -f overlay/gunyah-wdt-test/Containerfile \
+            -f overlay/watchdog-trial/Containerfile \
             --build-arg "BASE_IMAGE=${dest}@${digest}" \
             --security-opt=label=disable \
             --storage-opt=overlay.mount_program= \

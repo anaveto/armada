@@ -1,0 +1,60 @@
+#!/usr/bin/python3 -I
+"""TEST ONLY. watchdog-trial starve: takes the watchdog from systemd and does not feed it; the device has to restart
+by itself after 40 s. Not restarted after 120 s: the watchdog goes back to systemd and the device runs on.
+watchdog-trial slow: orders a restart whose last step (system-shutdown/watchdog-trial-slow) waits for 80 s, with a
+reboot watchdog of 30 s. It has to cut the wait short; if it does not, the restart ends by itself."""
+import fcntl, glob, os, struct, subprocess, sys, time
+
+W = '/sys/class/watchdog/watchdog0/'
+SETTIMEOUT, SETOPTIONS = 0xC0045706, 0x80045704
+
+
+def say(*a):
+    t = ' '.join(map(str, a))
+    print(t, flush=True)
+    with open('/var/log/watchdog-trial.log', 'a') as f:
+        f.write(time.strftime('%Y-%m-%d %H:%M:%S ', time.gmtime()) + t + '\n')
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def manager(prop, usec):
+    subprocess.run(['busctl', 'set-property', 'org.freedesktop.systemd1', '/org/freedesktop/systemd1',
+                    'org.freedesktop.systemd1.Manager', prop, 't', str(usec)], check=True)
+
+
+def sysfs(n):
+    try:
+        return open(W + n).read().strip()
+    except OSError as e:
+        return e.strerror
+
+
+def starve():
+    boot = open('/proc/sys/kernel/random/boot_id').read().strip()
+    say('starve', boot, sysfs('identity'), sysfs('state'))
+    os.sync()
+    manager('RuntimeWatchdogUSec', 0)
+    try:
+        fd = os.open('/dev/watchdog0', os.O_WRONLY)
+        fcntl.ioctl(fd, SETTIMEOUT, struct.pack('i', 40))
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 120:
+            say('%5.1f s without a sign of life, state %s, time left %s' % (time.monotonic() - t0, sysfs('state'), sysfs('timeleft')))
+            time.sleep(1)
+        say('NOT RESTARTED after 120 s')
+        os.write(fd, b'V')
+        os.close(fd)
+    finally:
+        manager('RuntimeWatchdogUSec', 60_000_000)
+
+
+def slow():
+    say('slow', open('/proc/sys/kernel/random/boot_id').read().strip(), sysfs('state'))
+    manager('RebootWatchdogUSec', 30_000_000)
+    open('/run/watchdog-trial-slow', 'w').close()
+    os.sync()
+    subprocess.run(['systemctl', 'reboot'], check=True)
+
+
+{'starve': starve, 'slow': slow}[sys.argv[1]]()

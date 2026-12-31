@@ -1,0 +1,8 @@
+[Unit]
+Description=TEST: the session asks for the watchdog trial, starve
+
+[Path]
+PathExists=/run/user/1000/watchdog-trial-starve
+
+[Install]
+WantedBy=multi-user.target

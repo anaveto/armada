@@ -1,0 +1,7 @@
+[Unit]
+Description=TEST: watchdog trial, slow
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/rm -f /run/user/1000/watchdog-trial-slow
+ExecStart=/usr/libexec/watchdog-trial slow
