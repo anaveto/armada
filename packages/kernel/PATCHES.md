@@ -1315,6 +1315,23 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   source: armada
   upstream: local
 
+- `patches/0586-wifi-ath12k-do-not-wait-for-MHI-on-a-device-that-crashed-in-suspend.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/65e2debbae3d
+  upstream: unknown
+- `patches/0587-wifi-ath12k-retry-WoW-entry-off-the-beacon-phase-the-firmware-refused.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/a7f2e744bbdb
+  upstream: unknown
+- `patches/0588-wifi-ath12k-find-the-peer-of-group-frames-received-in-power-save.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/7cc401cc3223
+  upstream: unknown
+- `patches/0589-wifi-ath12k-leave-a-crash-found-on-WoW-resume-to-the-reset.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/e6ba077a9fb1
+  upstream: unknown
+  notes: Fitted to 7.2.6, where only the WoW callbacks of mac80211 are used.
+- `patches/0590-wifi-ath12k-do-not-suspend-during-a-firmware-reset.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/d32e80ceb7cc
+  upstream: unknown
+  notes: Fitted to 7.2.6, where only the WoW callbacks of mac80211 are used.
 - `patches/0515a-input-rsinput-accept-large-uart-batches.patch`
   source: armada
   upstream: local

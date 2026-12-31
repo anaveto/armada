@@ -359,6 +359,11 @@ v2_20260420_neil_armstrong_arm64_qcom_sm8650_misc_enhancements.patch
 1181-cpufreq-dt-platdev-blocklist-eliza.patch
 1182-arm64-dts-qcom-eliza-add-cpu-l3-scaling.patch
 1183-wifi-ath12k-associate-WCN7750-as-HE-on-6-GHz.patch
+0586-wifi-ath12k-do-not-wait-for-MHI-on-a-device-that-crashed-in-suspend.patch
+0587-wifi-ath12k-retry-WoW-entry-off-the-beacon-phase-the-firmware-refused.patch
+0588-wifi-ath12k-find-the-peer-of-group-frames-received-in-power-save.patch
+0589-wifi-ath12k-leave-a-crash-found-on-WoW-resume-to-the-reset.patch
+0590-wifi-ath12k-do-not-suspend-during-a-firmware-reset.patch
 1302-input-rsinput-support-retroid-pocket-duo.patch
 1303-serial-qcom-geni-allow-shorter-rx-dma-transfer.patch
 1306-input-gpio-keys-let-other-drivers-read-a-button-state.patch
