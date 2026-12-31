@@ -10,7 +10,6 @@ mode, depends on the other users of the rail (DSI PHY, PCIe PHY, USB PHY).
 Take the supply with its downstream load, as qmp-pcie does for its own
 vdda-qref on this SoC.
 ---
-Only in a: Oops.rej
 --- a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
 +++ b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
 @@ -1295,6 +1295,7 @@
