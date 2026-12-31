@@ -1,0 +1,40 @@
+Subject: [PATCH] watchdog: gunyah_wdt: let the watchdog core ping for longer timeouts
+
+Gunyah takes a timeout of 32 seconds at most, and the driver passes that on
+as the longest timeout userspace can set. systemd's default for a reboot
+(10 minutes) is then refused with -EINVAL, and systemd closes the watchdog.
+A shorter one is no way out: systemd's last sync before a reboot runs as
+long as it makes progress and does not ping, so a slow microSD card would be
+cut off in the middle of a write.
+
+Give the limit as max_hw_heartbeat_ms, as other drivers do. The watchdog core
+then pings in between, up to the timeout that userspace set.
+---
+--- a/drivers/watchdog/gunyah_wdt.c
++++ b/drivers/watchdog/gunyah_wdt.c
+@@ -64,7 +64,7 @@
+ 
+ static int gunyah_wdt_enable(struct watchdog_device *wdd)
+ {
+-	unsigned int timeout_ms = wdd->timeout * 1000;
++	unsigned int timeout_ms = min(wdd->timeout * 1000, wdd->max_hw_heartbeat_ms);
+ 	struct device *dev = wdd->parent;
+ 	int ret;
+ 
+@@ -196,11 +196,12 @@
+ 	/*
+ 	 * Although Gunyah expects 16-bit unsigned int values as timeout values
+ 	 * in milliseconds, values above 0x8000 are reserved. This limits the
+-	 * max timeout value to 32 seconds.
+-	 */
+-	wdd->max_timeout = 32; /* seconds */
++	 * hardware timeout to 32 seconds. The watchdog core pings in between
++	 * for longer timeouts.
++	 */
++	wdd->max_hw_heartbeat_ms = 32 * 1000;
+ 	wdd->min_timeout = 1; /* seconds */
+-	wdd->timeout = wdd->max_timeout;
++	wdd->timeout = 32; /* seconds */
+ 
+ 	gunyah_wdt_stop(wdd);
+ 	platform_set_drvdata(pdev, wdd);

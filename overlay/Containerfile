@@ -34,6 +34,12 @@ RUN f=/usr/share/steamos-manager/devices/sm8550.toml && \
     awk -v RS= -v ORS='\n\n' '!/"retroidpocket,rpnova"/' "$f" > "$f.new" && \
     ! grep -q rpnova "$f.new" && grep -q '^\[cpu_scaling\]' "$f.new" && mv "$f.new" "$f"
 
+# The hypervisor's watchdog (CONFIG_GUNYAH_WATCHDOG, patches 0579 and 0580) restarts a device whose system has
+# stopped, or whose reboot hangs, without the power button. 5 minutes for a reboot: systemd's last write to a
+# microSD card runs without a sign of life to the watchdog.
+RUN mkdir -p /usr/lib/systemd/system.conf.d && \
+    printf '%s\n' '[Manager]' 'RuntimeWatchdogSec=60' 'RebootWatchdogSec=5min' > /usr/lib/systemd/system.conf.d/50-armada-watchdog.conf
+
 # TEST ONLY (branch nova-storage-wake-test): the session sets the wake alarm and the QREF switch and reads the
 # kernel log without root, and a kernel panic restarts the device.
 RUN printf '%s\n' 'kernel.panic = 5' 'kernel.dmesg_restrict = 0' > /usr/lib/sysctl.d/99-storage-wake-test.conf && \
