@@ -1,0 +1,155 @@
+Subject: [PATCH] TEST: find what breaks up the sleep at the charge limit [not for use]
+
+At the 80 % limit of patches 0905 and 0908 the battery firmware interrupts a
+sleep on the charger about 88 times a second. Switches, all as without the patch
+by default: hold_ua, hold_ignore, hold_quiet. notif counts what the firmware
+sends.
+---
+--- a/drivers/power/supply/qcom_battmgr.c	2026-12-31 16:57:41
++++ b/drivers/power/supply/qcom_battmgr.c	2026-12-31 16:58:13
+@@ -36,6 +36,7 @@
+ #define BATTMGR_BAT_STATUS		0x1
+ 
+ #define BATTMGR_REQUEST_NOTIFICATION	0x4
++#define BATTMGR_DISABLE_NOTIFICATION	0x5	/* BC_DISABLE_NOTIFY_REQ of Qualcomm's driver */
+ 
+ #define BATTMGR_NOTIFICATION		0x7
+ #define NOTIF_BAT_PROPERTY		0x30
+@@ -1647,6 +1648,40 @@
+ 	.num_properties = ARRAY_SIZE(sm8350_wls_props),
+ 	.get_property = qcom_battmgr_wls_get_property,
+ };
++
++/*
++ * TEST ONLY: what breaks up the sleep at the charge limit.
++ * hold_ua: charge current that holds the limit; 0 as without the patch.
++ * hold_ignore=1: a notification at a verified hold asks the firmware nothing.
++ * hold_quiet=1: the firmware's notifications are off in a sleep at a hold.
++ * notif: received since the start: battery, USB, status, info, charging state, other.
++ */
++static int hold_ua;
++module_param(hold_ua, int, 0644);
++static int hold_ignore;
++module_param(hold_ignore, int, 0644);
++static int hold_quiet;
++module_param(hold_quiet, int, 0644);
++static unsigned int notif[6];
++module_param_array(notif, uint, NULL, 0444);
++
++static void qcom_battmgr_count(unsigned int notification)
++{
++	switch (notification) {
++	case NOTIF_BAT_PROPERTY: notif[0]++; break;
++	case NOTIF_USB_PROPERTY: notif[1]++; break;
++	case NOTIF_BAT_STATUS: notif[2]++; break;
++	case NOTIF_BAT_INFO: notif[3]++; break;
++	case NOTIF_BAT_CHARGING_STATE: notif[4]++; break;
++	default: notif[5]++; break;
++	}
++}
++
++static bool qcom_battmgr_hold_ignores(struct qcom_battmgr *battmgr)
++{
++	return hold_ignore && READ_ONCE(battmgr->host_inhibit_valid) &&
++	       READ_ONCE(battmgr->host_inhibited);
++}
+ 
+ static void qcom_battmgr_notification(struct qcom_battmgr *battmgr,
+ 				      const struct qcom_battmgr_message *msg,
+@@ -1662,6 +1697,7 @@
+ 
+ 	notification = le32_to_cpu(msg->notification);
+ 	notification &= 0xff;
++	qcom_battmgr_count(notification);
+ 	switch (notification) {
+ 	case NOTIF_BAT_INFO:
+ 		battmgr->info.valid = false;
+@@ -1669,13 +1705,14 @@
+ 	case NOTIF_BAT_STATUS:
+ 	case NOTIF_BAT_PROPERTY:
+ 	case NOTIF_BAT_CHARGING_STATE:
+-		if (READ_ONCE(battmgr->usb.online) &&
++		if (READ_ONCE(battmgr->usb.online) && !qcom_battmgr_hold_ignores(battmgr) &&
+ 		    READ_ONCE(battmgr->info.charge_ctrl_end) < CHARGE_CTRL_END_THR_MAX)
+ 			qcom_battmgr_host_queue(battmgr);
+ 		power_supply_changed(battmgr->bat_psy);
+ 		break;
+ 	case NOTIF_USB_PROPERTY:
+-		if (READ_ONCE(battmgr->info.charge_ctrl_end) < CHARGE_CTRL_END_THR_MAX)
++		if (!qcom_battmgr_hold_ignores(battmgr) &&
++		    READ_ONCE(battmgr->info.charge_ctrl_end) < CHARGE_CTRL_END_THR_MAX)
+ 			qcom_battmgr_host_queue(battmgr);
+ 		power_supply_changed(battmgr->usb_psy);
+ 		break;
+@@ -2054,6 +2091,7 @@
+ 		}
+ 		break;
+ 	case BATTMGR_REQUEST_NOTIFICATION:
++	case BATTMGR_DISABLE_NOTIFICATION:
+ 	case BATTMGR_CHG_CTRL_LIMIT_EN:
+ 		battmgr->error = 0;
+ 		break;
+@@ -2177,13 +2215,13 @@
+ 	int ret;
+ 
+ 	ret = qcom_battmgr_host_get_property(battmgr, BATTMGR_BAT_PROPERTY_GET, BATT_CHG_CTRL_LIM);
+-	return ret ? ret : !battmgr->info.charge_current_limit;
++	return ret ? ret : battmgr->info.charge_current_limit <= hold_ua;
+ }
+ 
+ /* The firmware takes no charge threshold; a charge current limit of 0 stops charging. */
+ static int qcom_battmgr_rpnova_set_inhibit(struct qcom_battmgr *battmgr, bool inhibit)
+ {
+-	u32 limit = 0;
++	u32 limit = clamp(hold_ua, 0, 1000000);
+ 	int ret;
+ 
+ 	if (!inhibit) {
+@@ -2209,9 +2247,47 @@
+ {
+ 	/* Return the charge current to firmware control before the OS exits. */
+ 	return qcom_battmgr_host_apply(battmgr, false, epoch);
++}
++
++static bool hold_quieted;
++
++static int qcom_battmgr_rpnova_notify(struct qcom_battmgr *battmgr, u32 opcode)
++{
++	struct qcom_battmgr_enable_request req = {
++		.hdr.owner = cpu_to_le32(PMIC_GLINK_OWNER_BATTMGR),
++		.hdr.type = cpu_to_le32(PMIC_GLINK_NOTIFY),
++		.hdr.opcode = cpu_to_le32(opcode),
++	};
++	int ret = qcom_battmgr_request(battmgr, &req, sizeof(req));
++
++	dev_info(battmgr->dev, "TEST notifications %s ret=%d\n",
++		 opcode == BATTMGR_REQUEST_NOTIFICATION ? "on" : "off", ret);
++	return ret;
++}
++
++/* Never refuses the sleep. */
++static int qcom_battmgr_rpnova_suspend_prepare(struct qcom_battmgr *battmgr)
++{
++	if (!hold_quiet || !READ_ONCE(battmgr->service_up) || !battmgr->usb.online ||
++	    !battmgr->host_inhibit_valid || !battmgr->host_inhibited)
++		return 0;
++	hold_quieted = true;
++	qcom_battmgr_rpnova_notify(battmgr, BATTMGR_DISABLE_NOTIFICATION);
++	return 0;
++}
++
++static void qcom_battmgr_rpnova_suspend_complete(struct qcom_battmgr *battmgr)
++{
++	if (!hold_quieted)
++		return;
++	hold_quieted = false;
++	qcom_battmgr_rpnova_notify(battmgr, BATTMGR_REQUEST_NOTIFICATION);
++	qcom_battmgr_host_queue(battmgr);
+ }
+ 
+ static const struct qcom_battmgr_host_ops qcom_battmgr_rpnova_ops = {
++	.suspend_prepare = qcom_battmgr_rpnova_suspend_prepare,
++	.suspend_complete = qcom_battmgr_rpnova_suspend_complete,
+ 	.set_inhibit = qcom_battmgr_rpnova_set_inhibit,
+ 	.verify_inhibit = qcom_battmgr_rpnova_verify_inhibit,
+ 	.shutdown = qcom_battmgr_rpnova_shutdown,

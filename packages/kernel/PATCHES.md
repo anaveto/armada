@@ -541,6 +541,10 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   source: anaveto/armada
   upstream: local
   notes: Retroid Pocket Nova backend for `0905` using the battery charge current limit (patch `0903`), with host-owned thresholds.
+- `patches/0584-TEST-find-what-breaks-up-the-sleep-at-the-charge-limit.patch`
+  source: anaveto/armada
+  upstream: local
+  notes: Test only, never on main.
 - `patches/0582-TEST-choose-the-WCN7850-start-flags-and-idle-time.patch`
   source: armada
   upstream: local

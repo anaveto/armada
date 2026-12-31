@@ -46,11 +46,16 @@ RUN printf '%s\n' 'kernel.panic = 5' 'kernel.dmesg_restrict = 0' > /usr/lib/sysc
     printf '%s\n' 'z /sys/module/phy_qcom_qmp_ufs/parameters/qref 0666 - - -' 'z /sys/module/phy_qcom_qmp_ufs/parameters/pll_ua 0666 - - -' > /usr/lib/tmpfiles.d/storage-wake-test.conf && \
     printf '%s\n' 'SUBSYSTEM=="rtc", KERNEL=="rtc0", RUN+="/usr/bin/chmod 0666 /sys/class/rtc/rtc0/wakealarm"' > /usr/lib/udev/rules.d/99-storage-wake-test.rules
 
-# TEST ONLY (branch nova-sleep-drain-test): the session sets the switches of patches 0578 and 0582 without root.
-RUN printf '%s\n' 'z /sys/module/qcom_aoss/parameters/wlan_pdc 0666 - - -' 'z /sys/module/qcom_rpmh_regulator/parameters/wlan_rails 0666 - - -' 'z /sys/module/qcom_battmgr/parameters/usb_icl_ua 0666 - - -' 'z /sys/module/ath12k/parameters/start_flags 0666 - - -' 'z /sys/module/ath12k/parameters/wow_idle_ms 0666 - - -' > /usr/lib/tmpfiles.d/sleep-drain-test.conf && \
-    printf '%s\n' 'SUBSYSTEM=="module", KERNEL=="qcom_battmgr", RUN+="/usr/bin/chmod 0666 /sys/module/qcom_battmgr/parameters/usb_icl_ua"' 'SUBSYSTEM=="module", KERNEL=="qcom_aoss", RUN+="/usr/bin/chmod 0666 /sys/module/qcom_aoss/parameters/wlan_pdc"' 'SUBSYSTEM=="module", KERNEL=="ath12k", RUN+="/usr/bin/chmod 0666 /sys/module/ath12k/parameters/start_flags /sys/module/ath12k/parameters/wow_idle_ms"' > /usr/lib/udev/rules.d/99-sleep-drain-test.rules
+# TEST ONLY (branch nova-sleep-drain-test): the session sets the switches of patches 0578, 0582 and 0584 without root.
+RUN printf '%s\n' 'z /sys/module/qcom_aoss/parameters/wlan_pdc 0666 - - -' 'z /sys/module/qcom_rpmh_regulator/parameters/wlan_rails 0666 - - -' 'z /sys/module/qcom_battmgr/parameters/usb_icl_ua 0666 - - -' 'z /sys/module/qcom_battmgr/parameters/hold_ua 0666 - - -' 'z /sys/module/qcom_battmgr/parameters/hold_ignore 0666 - - -' 'z /sys/module/qcom_battmgr/parameters/hold_quiet 0666 - - -' 'z /sys/module/ath12k/parameters/start_flags 0666 - - -' 'z /sys/module/ath12k/parameters/wow_idle_ms 0666 - - -' > /usr/lib/tmpfiles.d/sleep-drain-test.conf && \
+    printf '%s\n' 'SUBSYSTEM=="module", KERNEL=="qcom_battmgr", RUN+="/usr/bin/chmod 0666 /sys/module/qcom_battmgr/parameters/usb_icl_ua /sys/module/qcom_battmgr/parameters/hold_ua /sys/module/qcom_battmgr/parameters/hold_ignore /sys/module/qcom_battmgr/parameters/hold_quiet"' 'SUBSYSTEM=="module", KERNEL=="qcom_aoss", RUN+="/usr/bin/chmod 0666 /sys/module/qcom_aoss/parameters/wlan_pdc"' 'SUBSYSTEM=="module", KERNEL=="ath12k", RUN+="/usr/bin/chmod 0666 /sys/module/ath12k/parameters/start_flags /sys/module/ath12k/parameters/wow_idle_ms"' > /usr/lib/udev/rules.d/99-sleep-drain-test.rules
 
 # TEST ONLY (branch nova-watchdog-test): the session sets the switch of patch 0581 without root.
 RUN printf '%s\n' 'z /sys/module/gunyah_wdt/parameters/hang 0666 - - -' > /usr/lib/tmpfiles.d/watchdog-test.conf
+
+# TEST ONLY (branch nova-sleep-drain-test): USB-C port commands without root.
+COPY overlay/usb-port-test/usb-port-test.service /usr/lib/systemd/system/
+COPY --chmod=0755 overlay/usb-port-test/usb-port-test /usr/libexec/usb-port-test
+RUN systemctl enable usb-port-test.service
 
 RUN bootc container lint
