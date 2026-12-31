@@ -1347,6 +1347,18 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   source: https://github.com/denialwm/linux-perpetua/commit/7c98a10e6bb7
   upstream: unknown
   notes: Fitted to 7.2.6, which has no DTIM policy yet; its enum comes from af50baccaa5f. Power save stays off until `power_save_allowed` is written on this test branch (`0582-TEST`).
+- `patches/0592-PCI-qcom-hand-the-link-to-the-ADSP-through-suspend.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/86a6e912ff22
+  upstream: unknown
+  notes: With dcb9f8e8d5cd and 628959b1f444, fitted to 7.2.6 and to `0566` (PCIe GDSCs that collapse) and `0571` (WAKE#). Used by boards with `qcom,drv-supported`: the Retroid Pocket Nova.
+- `patches/0593-wifi-ath12k-wake-on-WLAN-for-a-host-that-keeps-the-link.patch`
+  source: https://github.com/denialwm/linux-perpetua/commit/3664004f0da8
+  upstream: unknown
+  notes: With c53368376f27; the host's policy is read at each suspend.
+- `patches/0594-TEST-switch-the-hand-over-of-the-PCIe-link.patch`
+  source: anaveto/armada
+  upstream: local
+  notes: Test only, never on main.
 - `patches/0515a-input-rsinput-accept-large-uart-batches.patch`
   source: armada
   upstream: local

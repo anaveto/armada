@@ -367,7 +367,10 @@ v2_20260420_neil_armstrong_arm64_qcom_sm8650_misc_enhancements.patch
 0589-wifi-ath12k-leave-a-crash-found-on-WoW-resume-to-the-reset.patch
 0590-wifi-ath12k-do-not-suspend-during-a-firmware-reset.patch
 0591-wifi-ath12k-station-power-save-reaches-the-firmware.patch
+0592-PCI-qcom-hand-the-link-to-the-ADSP-through-suspend.patch
+0593-wifi-ath12k-wake-on-WLAN-for-a-host-that-keeps-the-link.patch
 0582-TEST-choose-the-WCN7850-start-flags-and-idle-time.patch
+0594-TEST-switch-the-hand-over-of-the-PCIe-link.patch
 1302-input-rsinput-support-retroid-pocket-duo.patch
 1303-serial-qcom-geni-allow-shorter-rx-dma-transfer.patch
 1306-input-gpio-keys-let-other-drivers-read-a-button-state.patch
