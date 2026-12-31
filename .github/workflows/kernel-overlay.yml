@@ -23,6 +23,10 @@ on:
         description: "Tag to publish"
         type: string
         default: beta-wake
+      from:
+        description: "Published tag or digest to copy to the tag, without a build"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -37,8 +41,26 @@ env:
   TAG: ${{ inputs.tag || 'beta-wake' }}
 
 jobs:
+  copy:
+    name: Copy a published image
+    if: inputs.from
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Copy
+        env:
+          FROM: ${{ inputs.from }}
+        run: |
+          set -euo pipefail
+          dest="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/armada"
+          echo "${{ secrets.GITHUB_TOKEN }}" | skopeo login -u "${{ github.actor }}" --password-stdin ghcr.io
+          case "${FROM}" in sha256:*) src="${dest}@${FROM}" ;; *) src="${dest}:${FROM}" ;; esac
+          skopeo copy --all --preserve-digests "docker://${src}" "docker://${dest}:${TAG}"
+          skopeo inspect --raw "docker://${dest}:${TAG}" | sha256sum
+
   image:
     name: Overlay image
+    if: ${{ !inputs.from }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 330
     steps:
