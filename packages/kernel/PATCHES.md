@@ -563,6 +563,17 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/0581-TEST-let-a-restart-hang.patch`
   source: armada
   upstream: local
+- `patches/0582-firmware-qcom-scm-Detect-Gunyah-by-Qualcomm-s-hypervisor-UID-too.patch`
+  source: https://github.com/torvalds/linux/commit/13d0dc9cd5f7836e7a3c4f9a34fcf3e03c5823c3
+  upstream: https://patch.msgid.link/20261109-qcom-scm-gunyah-uid-v1-1-2776343f9a3b@gmail.com
+  notes: SM8550 reports this UID; without it the watchdog of 0579 and 0580 is never registered.
+- `patches/0585-watchdog-gunyah_wdt-cover-the-device-phases-of-suspend-and-resume.patch`
+  source: armada
+  upstream: local
+  notes: Without it a wake that hangs in a driver never ends.
+- `patches/0586-TEST-let-a-sleep-or-a-wake-hang.patch`
+  source: armada
+  upstream: local
 - `patches/0910-firmware-qcom-scm-allow-QSEECOM-on-OpenABL-s-platforms.patch`
   source: https://github.com/OpenHandheldCollective/OpenABL/blob/8f09253f8f93e7d9ff0b5baf3bda87976f0c54ac/Linux/0001-firmware-qcom-scm-allow-QSEECOM-on-OpenABL-s-platforms.patch
   upstream: unknown
