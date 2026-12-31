@@ -1,0 +1,33 @@
+Subject: [PATCH] TEST ONLY: let a restart hang in the kernel on request
+
+Not for a device in use. Module parameter hang=1 keeps the kernel's device
+shutdown from ending, as in the hung restarts of 31 December. The watchdog
+has to end it.
+---
+--- a/drivers/watchdog/gunyah_wdt.c
++++ b/drivers/watchdog/gunyah_wdt.c
+@@ -217,6 +217,16 @@
+ 	gunyah_wdt_stop(wdd);
+ }
+ 
++/* TEST ONLY: 1 = a restart or shutdown hangs in the kernel's device shutdown */
++static int hang;
++module_param(hang, int, 0644);
++
++static void gunyah_wdt_shutdown(struct platform_device *pdev)
++{
++	while (READ_ONCE(hang))
++		msleep(1000);
++}
++
+ static int gunyah_wdt_suspend(struct device *dev)
+ {
+ 	struct watchdog_device *wdd = dev_get_drvdata(dev);
+@@ -260,6 +270,7 @@
+ 	.id_table = gunyah_wdt_id,
+ 	.probe = gunyah_wdt_probe,
+ 	.remove = gunyah_wdt_remove,
++	.shutdown = gunyah_wdt_shutdown,
+ };
+ 
+ module_platform_driver(gunyah_wdt_driver);
